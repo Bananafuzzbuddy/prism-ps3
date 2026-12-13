@@ -244,8 +244,9 @@ SUPPORT = ""
 sl = os.path.join(lr, "app", "repo", "support_link.txt")
 if os.path.exists(sl):
     SUPPORT = open(sl).read().strip()
-    if not re.fullmatch(r"https://paypal\.me/[A-Za-z0-9]{1,20}", SUPPORT):
-        sys.exit("support_link.txt does not hold a plain paypal.me link")
+    # 2026-12-13 (Bananafuzzbuddy): Patreon replaces PayPal
+    if not re.fullmatch(r"https://www\.patreon\.com/c/[A-Za-z0-9]{1,30}", SUPPORT):
+        sys.exit("support_link.txt does not hold a plain patreon.com/c/ link")
 front = os.path.join(repo, "README.md")
 page = open(front, "rb").read()
 if SUPPORT:

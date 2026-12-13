@@ -54,4 +54,8 @@ with open(notes, "w", encoding="utf-8", newline="\n") as f:
             "name; `LICENSE.txt` and `NOTICE.txt` are in the zip.\n\n")
     f.write("## Installing\n\nUnzip, read `0 - READ FIRST - TERMS.txt`, copy `Prism_%s.pkg` to the console and "
             "install it with Package Manager. The first start shows the terms again and waits for X.\n" % ver)
+    # 2026-12-13 (Bananafuzzbuddy): the donation link at the bottom of every release page, from ONE file (app/repo/support_link.txt)
+    support = open(os.path.join(app, "repo", "support_link.txt"), encoding="utf-8").read().strip()
+    f.write("\n## Support\n\nPrism is free. If it saved you some time and you want to say thanks: %s\n\n"
+            "A tip is a gift. It buys no support, no features and no warranty: the terms apply either way.\n" % support)
 print("made %s (%d bytes) and %s" % (out, os.path.getsize(out), notes))

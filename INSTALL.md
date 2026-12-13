@@ -66,3 +66,9 @@ Square.
 
 In Settings choose "Remove the PS2 setup" if it is set up. Then delete Prism in the Game column
 (Triangle, Delete). Your games, copies and memory cards stay where they are.
+
+## Support
+
+Prism is free. If it saved you some time and you want to say thanks: https://www.patreon.com/c/Bananafuzzbuddy
+
+A tip is a gift. It buys no support, no features and no warranty: the terms apply either way.
