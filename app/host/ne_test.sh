@@ -49,8 +49,12 @@ if [ -f "$HERE/ne_direct_fs_test.c" ]; then	# 12-03 (test3 on the slim): ne_dire
     fi
   fi
 fi
+NEK="$HERE/../../netemu"; TPK="$HERE/../../third_party"	# 0.94: ne_prism.c calls ne_own.c (option A, 12-05): link it
 if [ -f "$HERE/ne_noship_test.c" ]; then	# 0.90 (Bananafuzzbuddy 12-04): a Prism that carries no NE netemu (build_app.sh NE_SHIP=0)
-  gcc "${FL[@]}" -Wno-unused-parameter -I"$HERE/stub_noship" -I"$HERE/stub_sysfs" "$HERE/ne_noship_test.c" "$SRC/ne_prism.c"     "$SRC/ne_install.c" "$SRC/ne_gate.c" "$SRC/ne_cfg.c" "$SRC/sha256.c" -o "$B/ne_noship_test" || { echo "BROKEN ne_noship_test build"; exit 3; }
+  gcc "${FL[@]}" -Wno-unused-parameter -I"$HERE/stub_noship" -I"$HERE/stub_sysfs" "$HERE/ne_noship_test.c" "$SRC/ne_prism.c"     "$SRC/ne_install.c" "$SRC/ne_gate.c" "$SRC/ne_cfg.c" "$SRC/sha256.c" \
+    "$SRC/ne_own.c" "$SRC/sk_crypto.c" "$NEK/selfkit_cr/selfkit.c" "$TPK"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c \
+    "$TPK/BearSSL/build_host/libbearssl.a" -Wno-deprecated-declarations -I"$NEK/selfkit_cr" -I"$TPK/BearSSL/inc" -I"$TPK/zlib" \
+    -o "$B/ne_noship_test" || { echo "BROKEN ne_noship_test build"; exit 3; }
   "$B/ne_noship_test" || rc=1
 fi
 echo "ne_test exit $rc"

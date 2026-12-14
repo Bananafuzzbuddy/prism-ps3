@@ -16,6 +16,8 @@
 #include "launch.h"
 #include "sfx.h"	/* v0.73: menu_sounds_on */
 #include "version.h"
+#include "opl.h"		/* 0.95: opl_emu (the Bluetooth DS4 row) */
+#include "opl_bt.h"
 #include "xmb_face.h"	/* 12-04: Prism's face over the XMB at start-up (lr/vshplug mod39) */
 
 /* v0.36: "Start Prism with the console" removed (Bananafuzzbuddy, 11-23: no better start-up method exists) */
@@ -23,7 +25,7 @@
 /* v0.55: the card's PS2 games in webMAN's list, right under the setup it needs; v0.57: Game covers */
 /* v0.61: the PSP launcher games start with (launch.c psp_launcher_*) */
 /* v0.80: ACT_PPSD, whether PPSSPP starts the game at once (launch.h PPS_BOOT_FILE) or opens its own list */
-enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_NAMES, ACT_XMB, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
+enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_NAMES, ACT_XMB, ACT_XMB_AUTO, ACT_XMB_COMBO, ACT_BT, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* 0.95: ACT_BT */	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
 
 static int st_covers;	/* v0.57: the Game covers page is up (covers.c) */
 
@@ -52,6 +54,7 @@ int n_dev_space;
 static int pl_have, pl_now;
 static int pp_build, pp_on;	/* v0.80: the installed PPSSPP's build, and the start-it-outright setting */
 static int ne_on, ne_ship;	/* Prism on non-BC consoles: the PS2 online switch; this Prism carries its netemu */
+static int bt_on, bt_gx;	/* 0.95: the Bluetooth DS4 setting; this console runs gxemu (CECHC / CECHE) */
 static unsigned pl_at;
 
 static void pl_refresh(void)
@@ -60,6 +63,8 @@ static void pl_refresh(void)
 	pl_now = psp_launcher_for(NULL);
 	pp_build = (pl_have & PSPL_PPSSPP) ? ppsspp_build() : 0;
 	pp_on = ppsspp_direct_on();
+	bt_on = opl_bt_on();
+	bt_gx = opl_emu() == OPL_GX;
 	if (chk.nonbc)
 	{
 		ne_on = ne_online_on();
@@ -71,11 +76,13 @@ static void pl_refresh(void)
 unsigned settings_nav_sig(void)	/* v0.72: screens.h */
 {
 	return (unsigned)(st_sel * 64 + st_ask * 8 + st_yes * 4 + st_help * 2 + st_covers) + help_nav_sig() * 1024u + (unsigned)pl_now * 65536u
+		+ (unsigned)bt_on * 262144u	/* 0.95 */
 		+ (unsigned)menu_sounds_on() * 524288u + (unsigned)pp_on * 1048576u + (unsigned)ui_names_clean * 2097152u
 		+ (unsigned)(chk.nonbc && chk.ne == NE_INSTALLED) * 4194304u + (unsigned)(chk.nonbc && ne_on) * 8388608u
 		+ (unsigned)(chk.nonbc && chk.ne == NE_OLDER) * 16777216u
 		+ (unsigned)xmb_face_on() * 33554432u + (unsigned)xmb_face_gate() * 67108864u + (unsigned)st_xask * 268435456u
-		+ (unsigned)xmb_face_stopped() * 536870912u;	/* 12-04 */
+		+ (unsigned)xmb_face_stopped() * 536870912u
+		+ (unsigned)(xmb_face_auto_on() == 1) * 1073741824u + (unsigned)(xmb_face_combo_on() == 1) * 2147483648u;
 }
 
 void settings_open(void)
@@ -144,7 +151,8 @@ static void ne_dialog(int install)
 		: "Install PS2 netemu?");
 	if (install)
 	{
-		text_centre(F_SMALL, 320, 172, 0, DIM, "Prism replaces ps2_netemu.self in flash with its own,");
+		text_centre(F_SMALL, 320, 172, 0, DIM, ne_ship_own() ? "Prism patches this console's ps2_netemu.self (keys: USB PRISM_KEYS),"
+			: "Prism replaces ps2_netemu.self in flash with its own,");
 		text_centre(F_SMALL, 320, 190, 0, DIM, "after keeping the original on the hard disk. PS2 games");
 		text_centre(F_SMALL, 320, 208, 0, DIM, "then start from the hard disk and USB drives, online too.");
 		text_centre(F_SMALL, 320, 228, 0, GLOW, "Remove (the same row) puts the original back.");
@@ -329,9 +337,13 @@ void settings_draw(void)
 			: i == ACT_WMSC ? (chk.nonbc ? (ne_on ? "PS2 online: on" : "PS2 online: off") : "Put PS2 games in webMAN's list")
 			: i == ACT_COVERS ? "Game covers"
 			: i == ACT_SOUND ? (menu_sounds_on() ? "Menu sounds: on" : "Menu sounds: off")
+			: i == ACT_BT ? (!bt_gx ? "Bluetooth DS4 in OPL (experimental): CECHC / CECHE only"
+				: bt_on ? "Bluetooth DS4 in OPL (experimental): on" : "Bluetooth DS4 in OPL (experimental): off")
 			: i == ACT_NAMES ? (ui_names_clean ? "Game names: clean (no IDs, no [SDCARD])" : "Game names: as on the card")
-			: i == ACT_XMB ? (xmb_face_on() ? "Prism face at start-up: on" : xmb_face_stopped() ? "Prism face at start-up: stopped"
-				: xmb_face_gate() == XG_WEBMAN ? "Prism face at start-up: unavailable" : "Prism face at start-up: off")
+			: i == ACT_XMB ? (xmb_face_on() ? "Prism face: on" : xmb_face_stopped() ? "Prism face: stopped"
+				: xmb_face_gate() == XG_WEBMAN ? "Prism face: unavailable" : "Prism face: off")
+			: i == ACT_XMB_AUTO ? (xmb_face_auto_on() == 1 ? "  Open by itself after sign-in: on" : "  Open by itself after sign-in: off")
+			: i == ACT_XMB_COMBO ? (xmb_face_combo_on() == 1 ? "  Open with L1 + R1: on" : "  Open with L1 + R1: off")
 			: i == ACT_PPSD ? (!(pl_have & PSPL_PPSSPP) ? "PPSSPP: not installed" : !pp_on ? "PPSSPP: opens its game list first"
 				: pp_build >= PPS_DIRECT_BUILD ? "PPSSPP: starts the game outright" : "PPSSPP: start outright (needs build 314)")
 			: i == ACT_PSPL ? (pl == PSPL_REMASTER ? "PSP games start with: Remaster launcher" : pl == PSPL_PPSSPP ? "PSP games start with: PPSSPP"
@@ -343,6 +355,8 @@ void settings_draw(void)
 			&& (i != ACT_WMSC || (chk.nonbc ? chk.ne == NE_INSTALLED : (su.state == SU_APP || su.state == SU_BENCH)))
 			&& (i != ACT_PSPL || (pl_have & (pl_have - 1)) != 0)	/* v0.69: two or more to choose from */
 			&& (i != ACT_PPSD || (pl_have & PSPL_PPSSPP))		/* v0.80 */
+			&& (i != ACT_BT || bt_gx)				/* 0.95 */
+			&& ((i != ACT_XMB_AUTO && i != ACT_XMB_COMBO) || xmb_face_on())
 			&& (i != ACT_XMB || xmb_face_on() || xmb_face_gate() != XG_WEBMAN);	/* 12-04: Off is always usable; On needs webMAN */
 		/* v0.62 (Bananafuzzbuddy 11-24: the bar no longer lined up): every row is a slot of the same height, sized from
 		 * the font's own height and the room between the PS2 lines and the note line; the bar IS the slot and
@@ -603,6 +617,29 @@ int settings_pad(unsigned pressed)
 			pl_refresh();
 			return DO_NOTHING;
 		}
+		if (st_sel == ACT_BT)
+		{
+			/* 0.95 (Bananafuzzbuddy 12-13): the Bluetooth DS4 helper for OPL starts; its key file is made here from this
+			 * console's own pairing, and again at every OPL start (opl.c pick) */
+			int k;
+
+			if (!bt_gx)
+				ui_say("Bluetooth DS4 in OPL works on CECHC / CECHE consoles only for now.");
+			else if (bt_on)
+				ui_say(opl_bt_set(0) == 0 ? (OPL_BT_HAS_PB ? "Off. A DS4 in OPL games works by USB cable only."
+					: "Off. OPL games use the normal helper (with the PS button menu).") : "Could not save the setting.");
+			else if ((k = opl_bt_make_key()) == 0)
+				ui_say("No DS4 is paired with this PS3. Pair it with a USB cable at the XMB first, then turn this on.");
+			else if (k < 0)
+				ui_say("Could not read this PS3's Bluetooth pairing. Nothing changed.");
+			else if (opl_bt_set(1) != 0)
+				ui_say("Could not save the setting.");
+			else
+				ui_say(OPL_BT_HAS_PB ? "On (experimental). In OPL games a paired DS4 works over Bluetooth; press PS after the game is up."
+					: "On (experimental). In OPL games a paired DS4 works over Bluetooth. The PS button menu is off while this is on.");
+			pl_refresh();
+			return DO_NOTHING;
+		}
 		if (st_sel == ACT_SOUND)
 		{
 			/* v0.73: the tick, the two notes up and the two notes down; the opening keeps its sound */
@@ -634,6 +671,18 @@ int settings_pad(unsigned pressed)
 			else
 				ui_say(!was ? "Game names without title IDs; webMAN's card games without [SDCARD]."
 					: "Game names as on the card; webMAN's card games in its SDCARD folder.");
+			return DO_NOTHING;
+		}
+		if (st_sel == ACT_XMB_AUTO || st_sel == ACT_XMB_COMBO)
+		{
+			if (!xmb_face_on())
+				return DO_NOTHING;
+			if (xmb_face_setting_toggle(st_sel == ACT_XMB_COMBO) != 0)
+				ui_say("Could not save the setting.");
+			else if (xmb_face_auto_on() == 0 && xmb_face_combo_on() == 0)
+				ui_say("Both off: the face stays loaded but never opens. Turn the face off above to unload it.");
+			else
+				ui_say("Takes effect when you leave Prism.");
 			return DO_NOTHING;
 		}
 		if (st_sel == ACT_XMB)

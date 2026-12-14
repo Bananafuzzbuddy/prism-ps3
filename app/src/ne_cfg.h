@@ -21,8 +21,8 @@ typedef struct
 	int online;		/* the PS2 network adapter (smap=1 dma=1) */
 } ne_launch_t;
 
-/* The cfg text for one start into out (NUL-terminated). Returns its length; 0 = this start needs NO cfg (an HDD game
- * with online off: stock netemu, so the caller deletes the file); or a refusal, nothing written that could be used:
+/* The cfg text for one start into out (NUL-terminated). Returns its length (0.94: every start gets a cfg;
+ * an HDD game with online off gets mode=net without smap / dma, for the PS2's USB port); or a refusal, nothing written that could be used:
  *   -1 the text would not fit in n or in NE_CFG_MAX
  *   -2 a path longer than NE_PATH_MAX (the module would drop it)
  *   -3 bad input: a missing path, a usb game without dev_path, a line break in a path

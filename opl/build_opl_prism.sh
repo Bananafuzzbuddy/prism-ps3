@@ -19,6 +19,36 @@ cp -a "$HOME/opl_stock" "$HOME/opl_prism"
 cd "$HOME/opl_prism"
 rm -f opl.elf opl_stripped.elf OPNPS2LD.ELF
 python3 "$LR/opl_patch/apply_prism.py" "$HOME/opl_prism" "$LR"
+# PRISM_PADEMU_2049=1 (12-08, A01 guitar): PADEMU exactly as stock OPL 1.2.0-Beta-2049-513e9b3, the build the A01 tester
+# filmed playing Guitar Hero II with the RedOctane dongle. ds34usb.c is identical 513e9b3..b3a2199; only pademu.c and
+# sys_utils.c changed (7af5fdb, sio2man V1+V2 hook). Needs PRISM_PADEMU_STOCK=1 (no Prism PADEMU edits to overwrite)
+# and ~/opl_hist (blobless clone of upstream, has 513e9b3).
+if [ -n "${PRISM_PADEMU_2049:-}" ]; then
+	[ -n "${PRISM_PADEMU_STOCK:-}" ] || { echo "PRISM_PADEMU_2049 needs PRISM_PADEMU_STOCK=1"; exit 5; }
+	# every PADEMU source, not only the two upstream changed: in STOCK mode apply_prism.py still adds GAMEPAD_PS3
+	# (prism_ps3_hid, translate_pad_ps3hid) to ds34usb.c / ds34usb.h / ds34common.c
+	for f in $(git -C "$HOME/opl_hist" ls-tree --name-only 513e9b3 modules/pademu/ | sed 's#^modules/pademu/##'); do
+		git -C "$HOME/opl_hist" show "513e9b3:modules/pademu/$f" > "modules/pademu/$f" || { echo "2049 $f FAILED"; exit 5; }
+	done
+	for f in $(cd modules/pademu && ls *.c *.h Makefile); do
+		git -C "$HOME/opl_hist" show "513e9b3:modules/pademu/$f" | cmp -s - "modules/pademu/$f" || { echo "PADEMU != 2049: $f"; exit 5; }
+	done
+	echo "PADEMU = 2049 (513e9b3), all modules/pademu sources"
+fi
+# PRISM_USBD_IRX=<file> (12-08, A01 guitar): OPL's usbd (ONE embedded usbd_mini, used by the menu AND in-game) taken from
+# this file instead of $PS2SDK/iop/irx/usbd_mini.irx (installed May 2026, sha256 1553fa7e..). a session 12-08: that usbd
+# (ps2sdk's 2024-09 rewrite) port-resets both root ports at every IOP reboot (export 2, usbdReboot) with the EDs live;
+# 2049's (ps2sdk 6b656d1, 2023) does nothing there. The file is copied into the tree (the lr path has spaces) and the
+# stale asm/usbd.c + obj/usbd.o that ~/opl_stock carries (11-28) are deleted, or make would keep the old bytes.
+if [ -n "${PRISM_USBD_IRX:-}" ]; then
+	[ -f "$PRISM_USBD_IRX" ] || { echo "PRISM_USBD_IRX: no such file"; exit 7; }
+	grep -q '^$(EE_ASM_DIR)usbd.c: $(PS2SDK)/iop/irx/usbd_mini.irx' Makefile || { echo "usbd rule not found"; exit 7; }
+	cp "$PRISM_USBD_IRX" prism_usbd_mini.irx
+	sed -i 's#^$(EE_ASM_DIR)usbd.c: $(PS2SDK)/iop/irx/usbd_mini.irx#$(EE_ASM_DIR)usbd.c: prism_usbd_mini.irx#' Makefile
+	grep -q '^$(EE_ASM_DIR)usbd.c: prism_usbd_mini.irx' Makefile || { echo "usbd rule not changed"; exit 7; }
+	rm -f asm/usbd.c obj/usbd.o obj/usbd.d
+	echo "USBD = $(sha256sum prism_usbd_mini.irx | cut -c1-64) ($PRISM_USBD_IRX)"
+fi
 # PRISM_STANDIN=1 (PC stand-in builds ONLY, with PRISM_OUT): imgdrv's device "host" renamed "hxst". PCSX2 takes
 # every "host*:" open for its own host filesystem until it counts a game as started, so on PCSX2 UDNL could not open
 # OPL's own IOP image (log: "file 'host0:' can't open") and every in-game launch stopped at the first reboot.

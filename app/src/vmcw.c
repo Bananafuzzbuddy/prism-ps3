@@ -440,9 +440,18 @@ static int pkg_from_card(card_t *from, save_t *s, pkg_t *p, char *why, int why_n
 	return 0;
 }
 
+/* repl (12-08, the network settings page): the save being REPLACED by p, on the same card. Its folder and files are
+ * freed and p written in its root slot, in ONE change: one backup, one flush. NULL = a new save (every caller before). */
+static int pkg_to_card_r(pkg_t *p, card_t *to, save_t *repl, char *why, int why_n);
+
 static int pkg_to_card(pkg_t *p, card_t *to, char *why, int why_n)
 {
-	static u32 rcl[MAX_CL], dcl[MAX_CL], newcl[MAX_CL];
+	return pkg_to_card_r(p, to, NULL, why, why_n);
+}
+
+static int pkg_to_card_r(pkg_t *p, card_t *to, save_t *repl, char *why, int why_n)
+{
+	static u32 rcl[MAX_CL], dcl[MAX_CL], newcl[MAX_CL], ocl[MAX_CL];
 	u32 nf = p->nf, j, need = 0, nr, slot, i, used = 0;
 	u32 tr_rlen;
 	u8 *root_e = p->root_e, e[512];
@@ -469,14 +478,25 @@ static int pkg_to_card(pkg_t *p, card_t *to, char *why, int why_n)
 		ent_read(to, rcl, i, e);
 		if (le16(e) & DF_EXISTS)
 		{
+			if (repl && i == (u32)repl->slot)
+				continue;	/* the save being replaced: its slot is taken below */
 			if (!strncmp((const char *)e + 0x40, (const char *)root_e + 0x40, 32))
 			{
 				snprintf(why, why_n, "that card already has this save");
 				return -1;
 			}
 		}
-		else if (!slot)
+		else if (!slot && !repl)
 			slot = i;
+	}
+	if (repl)
+	{
+		if ((u32)repl->slot < 2 || (u32)repl->slot >= tr_rlen || repl->dirlen < 2 || repl->dirlen > 256)
+		{
+			snprintf(why, why_n, "the save could not be read");
+			return -1;
+		}
+		slot = (u32)repl->slot;
 	}
 	if (!slot)
 	{
@@ -486,7 +506,7 @@ static int pkg_to_card(pkg_t *p, card_t *to, char *why, int why_n)
 			need++;		/* the root grows by a cluster */
 	}
 	need += cl_count(to, (2 + nf) * 512);
-	if (need > MAX_CL || free_list(to, need, newcl) < need)
+	if (!repl && (need > MAX_CL || free_list(to, need, newcl) < need))
 	{
 		snprintf(why, why_n, "not enough room on that card (%u KB needed)", need * to->cl / 1024);
 		return -1;
@@ -500,6 +520,37 @@ static int pkg_to_card(pkg_t *p, card_t *to, char *why, int why_n)
 	{
 		snprintf(why, why_n, "out of memory");
 		return -1;
+	}
+	if (repl)
+	{
+		/* free the old folder and its files first (in memory, in this same change), as delete_ps2 does; the new
+		 * save may then take the clusters they free */
+		u32 dl = (u32)repl->dirlen, nd = chain_list(to, (u32)repl->first, cl_count(to, dl * 512), ocl);
+
+		if (nd < cl_count(to, dl * 512))
+		{
+			free(w.dirty);
+			snprintf(why, why_n, "the save's folder is broken");
+			return -1;
+		}
+		for (j = 2; j < dl; j++)
+		{
+			ent_read(to, ocl, j, e);
+			if ((le16(e) & (DF_EXISTS | DF_DIR | DF_FILE)) != (DF_EXISTS | DF_FILE))
+				continue;
+			if (le32(e + 4))
+				free_chain(&w, le32(e + 0x10));
+			put16(e, le16(e) & ~DF_EXISTS);
+			ent_write(&w, ocl, j, e);
+		}
+		free_chain(&w, (u32)repl->first);
+		if (need > MAX_CL || free_list(to, need, newcl) < need)
+		{
+			/* nothing flushed: the card's FILE is untouched; its copy in memory is not (the caller reloads it) */
+			free(w.dirty);
+			snprintf(why, why_n, "not enough room on the card (%u KB needed)", need * to->cl / 1024);
+			return -1;
+		}
 	}
 
 	/* the files: cluster for cluster as they are, then their new first cluster in the entry */
@@ -573,6 +624,155 @@ static int copy_ps2(card_t *from, save_t *s, card_t *to, char *why, int why_n)
 
 	if (r == 0)
 		r = pkg_to_card(&pk, to, why, why_n);
+	pkg_free(&pk);
+	return r;
+}
+
+/* ---- 12-08: a PS2 save's files, read whole and written back changed (the Memory Cards page's network settings,
+ * src/netcnf.c). The rewrite keeps every unchanged file cluster for cluster (slack and all) and each file's own
+ * entry (its times and mode); a new file takes a copy of the save's first file's entry with its own name. */
+int vmc_ps2_files(card_t *c, int si, vmc_file *f, int max, char *why, int why_n)
+{
+	u32 j;
+	int n = 0;
+
+	if (si < 0 || si >= c->n || c->ps1)
+	{
+		snprintf(why, why_n, "not a PS2 save");
+		return -1;
+	}
+	if (pkg_from_card(c, &c->saves[si], &pk, why, why_n))
+		return -1;
+	for (j = 0; j < pk.nf; j++)
+	{
+		const u8 *e = pk.ents[2 + j];
+		u32 len = le32(e + 4);
+
+		if (n >= max)
+		{
+			snprintf(why, why_n, "the save holds too many files");
+			goto fail;
+		}
+		memset(&f[n], 0, sizeof f[n]);
+		memcpy(f[n].name, e + 0x40, 32);
+		f[n].name[32] = 0;
+		f[n].len = len;
+		f[n].data = (u8 *)malloc(len ? len : 1);
+		if (!f[n].data)
+		{
+			snprintf(why, why_n, "out of memory");
+			goto fail;
+		}
+		if (len)
+			memcpy(f[n].data, pk.data[j], len);
+		n++;
+	}
+	pkg_free(&pk);
+	return n;
+fail:
+	vmc_files_free(f, n);
+	pkg_free(&pk);
+	return -1;
+}
+
+void vmc_files_free(vmc_file *f, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		free(f[i].data);
+		f[i].data = NULL;
+	}
+}
+
+int vmc_ps2_rewrite(card_t *c, int si, const vmc_file *f, int n, const u8 stamp[8], char *why, int why_n)
+{
+	static u8 ne[PKG_FILES][512];
+	static u8 *nd[PKG_FILES];
+	static u32 nn[PKG_FILES];
+	char path[sizeof c->path];
+	int i, r = -1;
+	u32 j;
+
+	if (si < 0 || si >= c->n || c->ps1 || n < 1 || n > PKG_FILES)
+	{
+		snprintf(why, why_n, "not a PS2 save");
+		return -1;
+	}
+	if (pkg_from_card(c, &c->saves[si], &pk, why, why_n))
+		return -1;
+	if (!pk.nf)
+	{
+		snprintf(why, why_n, "the save holds no file to copy an entry from");
+		goto out;
+	}
+	memset(nd, 0, sizeof nd);
+	for (i = 0; i < n; i++)
+	{
+		int same = 0;
+		u32 ncl = cl_count(c, f[i].len);
+
+		for (j = 0; j < pk.nf; j++)
+			if (!strncmp((const char *)pk.ents[2 + j] + 0x40, f[i].name, 32))
+				break;
+		if (j < pk.nf)
+		{
+			memcpy(ne[i], pk.ents[2 + j], 512);
+			same = le32(ne[i] + 4) == f[i].len && (!f[i].len || !memcmp(pk.data[j], f[i].data, f[i].len));
+			if (same)
+				ncl = pk.ncl[j];	/* its clusters as they were, slack and all */
+		}
+		else
+		{
+			memcpy(ne[i], pk.ents[2], 512);
+			memset(ne[i] + 0x40, 0, 32);
+			memcpy(ne[i] + 0x40, f[i].name, strlen(f[i].name) < 32 ? strlen(f[i].name) : 32);
+			memcpy(ne[i] + 0x08, stamp, 8);
+		}
+		nn[i] = ncl;
+		if (same)
+		{
+			nd[i] = pk.data[j];	/* unchanged: its clusters as they are */
+			pk.data[j] = NULL;
+			continue;
+		}
+		put32(ne[i] + 4, f[i].len);
+		memcpy(ne[i] + 0x18, stamp, 8);
+		nd[i] = ncl ? (u8 *)calloc(ncl, PKG_CL) : NULL;
+		if (ncl && !nd[i])
+		{
+			snprintf(why, why_n, "out of memory");
+			goto out;
+		}
+		if (f[i].len)
+			memcpy(nd[i], f[i].data, f[i].len);
+	}
+	pkg_free(&pk);		/* what is left of the old files' data (the unchanged ones moved to nd[]) */
+	for (i = 0; i < n; i++)
+	{
+		memcpy(pk.ents[2 + i], ne[i], 512);
+		pk.data[i] = nd[i];
+		pk.ncl[i] = nn[i];
+		nd[i] = NULL;
+	}
+	pk.nf = (u32)n;
+	memcpy(pk.root_e + 0x18, stamp, 8);
+	snprintf(path, sizeof path, "%s", c->path);
+	r = pkg_to_card_r(&pk, c, &c->saves[si], why, why_n);
+	/* the card in memory is reread either way: after a refusal it may hold half a change that never reached the file */
+	vmc_free(c);
+	if (vmc_load(c, path) != 0 && r == 0)
+	{
+		snprintf(why, why_n, "written, but the card could not be read back");
+		r = -1;
+	}
+out:
+	for (i = 0; i < PKG_FILES; i++)
+	{
+		free(nd[i]);
+		nd[i] = NULL;
+	}
 	pkg_free(&pk);
 	return r;
 }

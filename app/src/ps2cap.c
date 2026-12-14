@@ -13,6 +13,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <lv2/sysfs.h>
+#include "bt_key.h"	/* 12-13: BT_CTL_* */
 #include "ps2cap.h"
 #include "sha256.h"
 #include "version.h"
@@ -299,7 +300,7 @@ int ps2cap_send(void)
  * capture nothing (PS2_CAPTURE_SPEC.md "The file"), and a record would give the next start-up an echo line about a
  * start no capturing helper saw. Keep in step with ps2cap_send(); its lines are worded apart on purpose
  * (host/ps2cap_mutants.py plants faults in each by text that must occur once). */
-int ps2cap_send_opl(void)
+int ps2cap_send_opl(const unsigned char *ctl)
 {
 	static u8 ob[PS2CAP_BLK_SZ] __attribute__((aligned(16)));
 	u64 now = 0;
@@ -313,6 +314,12 @@ int ps2cap_send_opl(void)
 		return PS2CAP_NOT_SENT;
 	}
 	ps2cap_reset(ob, now);
+	if (ctl && k == PS2CAP_KIND_GX)
+	{
+		/* 12-13: the capture's Bluetooth controller list can predate a DS4 paired since; the live one goes in */
+		memcpy(ob + BT_CTL_BLK_OFF, ctl, BT_CTL_BYTES);
+		plog("send-opl: the Bluetooth controller list (+0x%x) from the registry", BT_CTL_BLK_OFF);
+	}
 	(void)sysFsUnlink(PS2CAP_TURNOFF);	/* why: ps2cap_send() */
 	plog("send-opl: kind %d, byte 0 and the record left as they are (the OPL helper captures nothing), syscall 379", k);
 	rc = ps2cap_sys_shutdown(0x8202 /* the XMB's PS2 start, as ps2cap_send */, ob, PS2CAP_BLK_SZ);

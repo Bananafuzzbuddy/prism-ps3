@@ -26,6 +26,8 @@
 #include "webman.h"
 #include "sha256.h"
 #include "version.h"
+#include "opl_bt.h"
+#include "bt_key.h"	/* BT_KEY_FILE */	/* 0.95: Bluetooth DS4 (experimental) */
 
 #define OPL_LOG	"/dev_hdd0/tmp/prism_opl.log"
 
@@ -63,7 +65,7 @@ int opl_emu_offered(void)
 {
 	const opl_helper_t *h = opl_helper(opl_emu());
 
-	return h && exists(h->src) && exists(OPL_ISO_SRC) ? h->emu : OPL_NONE;
+	return h && exists(h->src) && exists(h->iso_src) ? h->emu : OPL_NONE;
 }
 
 int opl_map_left(void)
@@ -169,10 +171,41 @@ static int ensure(const char *src, const char *dst, const char *sha, const char 
 	return -1;
 }
 
+/* 0.95 (BT13, opl_core.h): Bluetooth for THIS start is the key file. gxemu only: setting on = the key made again from the
+ * registry now (a re-paired DS4 gets its new key; no paired DS4 = no file); setting off = any key file deleted, so one
+ * left by an older Prism or a bench cannot turn Bluetooth on behind the user. 1 = Bluetooth on for this start,
+ * 0 = off, -1 = off but the key file could not be deleted (the start is refused) */
+static int bt_for_start(const opl_helper_t *h)
+{
+	sysFSStat st;
+	int k;
+
+	if (!h || h->emu != OPL_GX)
+		return 0;
+	if (opl_bt_on())
+	{
+		k = opl_bt_make_key();
+		olog("bluetooth DS4 on: key file %d (paired DS4s; 0 none, < 0 not made): Bluetooth %s", k, k > 0 ? "on" : "off");
+		return k > 0;
+	}
+	sysFsUnlink(BT_KEY_FILE);
+	if (sysFsStat(BT_KEY_FILE, &st) == 0)
+	{
+		olog("bluetooth DS4 off, but %s could not be deleted: not started", BT_KEY_FILE);
+		return -1;
+	}
+	return 0;
+}
+
+static int files_for(const opl_helper_t *h, char *why, int n);
+
 int opl_files(char *why, int n)
 {
-	const opl_helper_t *h = opl_helper(opl_emu());
+	return files_for(opl_helper(opl_emu()), why, n);
+}
 
+static int files_for(const opl_helper_t *h, char *why, int n)
+{
 	why[0] = 0;
 	if (!h)
 	{
@@ -182,7 +215,7 @@ int opl_files(char *why, int n)
 	if (ensure(h->src, h->dst, h->sha, "the OPL helper", why, n))
 		return -61;
 	sysFsMkdir("/dev_hdd0/PS2ISO", 0777);
-	if (ensure(OPL_ISO_SRC, OPL_ISO, OPL_ISO_SHA, OPL_ISO_NAME, why, n))
+	if (ensure(h->iso_src, OPL_ISO, h->iso_sha, OPL_ISO_NAME, why, n))
 		return -62;
 	return 0;
 }
@@ -269,7 +302,7 @@ static void put_back(const opl_helper_t *h)
 int opl_start(const game_t *g, void (*hand_over)(void), char *why, int n)
 {
 	const opl_helper_t *h = opl_helper(opl_emu());
-	int lun = opl_lun_of(g), r;
+	int lun = opl_lun_of(g), r, bt;
 
 	why[0] = 0;
 	if (!h)
@@ -288,9 +321,16 @@ int opl_start(const game_t *g, void (*hand_over)(void), char *why, int n)
 		olog("start: lun %d: no valid capture of this console's start block: nothing written", lun);
 		return PS2CAP_NOT_SENT;
 	}
-	olog("start: lun %d, %s", lun, h->emu == OPL_HW ? "hwemu (OPL has never run on a CECHA / CECHB)" : "gxemu");
+	bt = bt_for_start(h);
+	if (bt < 0)
+	{
+		snprintf(why, n, "the Bluetooth key file could not be deleted (Bluetooth DS4 is off)");
+		return -68;
+	}
+	olog("start: lun %d, %s%s", lun, h->emu == OPL_HW ? "hwemu (OPL has never run on a CECHA / CECHB)" : "gxemu",
+		bt ? ", Bluetooth DS4 on" : "");
 	/* 1 */
-	r = opl_files(why, n);
+	r = files_for(h, why, n);
 	if (r)
 		return r;
 	/* 2 */
@@ -334,7 +374,14 @@ int opl_start(const game_t *g, void (*hand_over)(void), char *why, int n)
 	}
 	if (hand_over)
 		hand_over();
-	r = ps2cap_send_opl();
+	{
+		int used = -1;
+		const unsigned char *ctl = bt > 0 ? opl_bt_ctl(&used) : NULL;
+
+		if (bt > 0)
+			olog("bluetooth controller list from the registry: %d slots%s", used, ctl ? "" : ": NOT made, the capture's list goes");
+		r = ps2cap_send_opl(ctl);
+	}
 	if (r == 0)
 		return 0;	/* lv2 is going down into the PS2 LPAR */
 	if (r != PS2CAP_NOT_SENT)
@@ -348,10 +395,17 @@ void opl_remove(void)
 {
 	int e;
 
-	if (is_pinned(OPL_ISO, OPL_ISO_SHA))
-		sysFsUnlink(OPL_ISO);
+	/* 0.93: the one HDD copy is either family's carrier (a console that was moved or reinstalled keeps the other's) */
+	{
+		char hex[65];
+
+		if (file_sha(OPL_ISO, hex) == 0 && opl_iso_sha_known(hex))
+			sysFsUnlink(OPL_ISO);
+	}
 	if (map_left)
 		return;		/* the stage2 path still reads the OPL helper: deleted, it would read as nothing until a restart */
 	for (e = OPL_GX; e <= OPL_HW; e++)
 		sysFsUnlink(opl_helper(e)->dst);
+	sysFsUnlink("/dev_hdd0/tmp/prism_opl_bt_gx.bin");	/* the 0.95 test builds' separate BT10 copy */
+	sysFsUnlink(BT_KEY_FILE);				/* 0.95: the setting goes with the setup */
 }

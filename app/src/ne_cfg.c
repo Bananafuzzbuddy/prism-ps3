@@ -40,8 +40,8 @@ int ne_cfg_text(char *out, int n, const ne_launch_t *l)
 		return r;
 	if (l->usb && l->dev_path[0] != '/')
 		return -3;
-	if (!l->usb && !l->online)
-		return 0;	/* an HDD game, online off: netemu as stock, no cfg */
+	/* 0.94 (ne50): an HDD game with online off gets a cfg too (mode=net, no smap / dma / udp), so the module runs and the
+	 * PS2's USB port works (headset, keyboard, mouse). No hs / kb / ms: the module then watches for all of them (ne30). */
 	/* test=0 (12-03, the slim): the module's USB speed test is ON unless the cfg turns it off (lr/netemu mod_main.c cfg:
 	 * test_mb 16, six 16 MB reads in setup). The bench's cfg always said test=0; Prism's did not, and the first 16 MB
 	 * took 21 s on the slim: netemu's disc window (~26.9 s) ran out and every start quit with 80028F17 */
@@ -50,7 +50,7 @@ int ne_cfg_text(char *out, int n, const ne_launch_t *l)
 			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\n" : "");
 	else
 		k = snprintf(out, (size_t)n, "mode=net\ncarrier=%s\n%s%s%s%s", l->mounted,
-			id ? "id=" : "", id ? id : "", id ? "\n" : "", "smap=1\ndma=1\n");
+			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\n" : "");
 	if (k < 0 || k >= n || k > NE_CFG_MAX)
 	{
 		out[0] = 0;

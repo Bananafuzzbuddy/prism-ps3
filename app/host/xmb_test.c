@@ -39,6 +39,7 @@ typedef struct
 } mf_t;
 static mf_t mf[NF];
 static int opn, fail_at, corrupt_at, crash_at, nwrites, nops, vsh_reads;
+static int ignore_flag_change;
 static int rename_replaces;	/* 1: a rename onto a name that is there replaces it (the console's rule is not known) */
 static jmp_buf crash_jb;
 
@@ -82,6 +83,7 @@ static void reset(void)
 
 	for (i = 0; i < NF; i++)
 		drop(&mf[i]);
+	ignore_flag_change = 0;
 	opn = fail_at = corrupt_at = crash_at = nwrites = nops = vsh_reads = 0;
 }
 
@@ -119,8 +121,10 @@ static int f_size(const char *p, unsigned long long *n)
 	mf_t *f = find(p);
 
 	nops++;
-	if (!f || f->dir)
+	if (step() || (f && f->dir))
 		return -1;
+	if (!f)
+		return XMB_MISSING;
 	*n = f->n;
 	return 0;
 }
@@ -133,6 +137,8 @@ static int f_write(const char *p, const unsigned char *d, unsigned long long n)
 	nops++;
 	nwrites++;
 	bad = step();
+	if (ignore_flag_change)
+		return 0;
 	if (!strncmp(p, "/dev_flash", 10))
 		return -1;
 	if (bad)
@@ -174,6 +180,8 @@ static int f_unlink(const char *p)
 	nwrites++;
 	if (step())
 		return -1;
+	if (ignore_flag_change)
+		return 0;
 	f = find(p);
 	if (!f || f->dir)
 		return -1;
@@ -732,6 +740,58 @@ static void t_faults(void)
 		}
 }
 
+static void t_flags(void)
+{
+	const char *path[] = {
+		"/dev_hdd0/game/PRSM00001/USRDIR/xmb_no_auto.txt",
+		"/dev_hdd0/game/PRSM00001/USRDIR/xmb_no_combo.txt"
+	};
+	int (*get[])(const xmb_ops_t *) = { xmb_auto_on, xmb_combo_on };
+	int (*toggle[])(const xmb_ops_t *) = { xmb_auto_toggle, xmb_combo_toggle };
+	int i, present, k;
+	char m[256];
+
+	for (i = 0; i < 2; i++)
+		for (present = 0; present < 2; present++)
+		{
+			for (k = 0; k <= 3; k++)
+			{
+				reset();
+				put(path[1-i], "other", 5, 0);
+				if (present)
+					put(path[i], "", 0, 0);
+				ok("flag reads physical state", get[i](&ops) == !present, path[i]);
+				fail_at = opn + 1;
+				ok("flag stat failure is reported", get[i](&ops) < 0, path[i]);
+				fail_at = k ? opn + k : 0;
+				ok("toggle reports failure at initial stat, change, or read-back",
+					k ? toggle[i](&ops) < 0 : toggle[i](&ops) == 0, path[i]);
+				if (!k)
+					ok("toggle removes or creates an empty flag", present ? !find(path[i])
+						: file_is(path[i], (const unsigned char *)"", 0), path[i]);
+				if (k == 1)
+					ok("initial stat failed before any write", !nwrites, path[i]);
+				ok("other setting untouched", file_is(path[1-i], (const unsigned char *)"other", 5), path[1-i]);
+			}
+			reset();
+			if (present)
+				put(path[i], "", 0, 0);
+			ignore_flag_change = 1;
+			ok("toggle detects a change that did not reach disk", toggle[i](&ops) < 0, path[i]);
+		}
+	console(0, WM_PLUGIN);
+	do_on();
+	put(path[0], "", 0, 0);
+	put(path[1], "", 0, 0);
+	ok("Off deletes both flag files", !xmb_off(&ops, m, sizeof m) && !find(path[0]) && !find(path[1]), m);
+	do_on();
+	ok("later On starts with both settings on", get[0](&ops) == 1 && get[1](&ops) == 1, "");
+	reset();
+	put(path[0], "", 0, 1);
+	put(path[1], "", 0, 0);
+	ok("Off reports a flag error and still clears the other flag", xmb_off(&ops, m, sizeof m) < 0 && !find(path[1]), m);
+}
+
 int main(void)
 {
 	fill(vsh, VSH_N, 1);
@@ -745,6 +805,7 @@ int main(void)
 	t_idempotent();
 	t_gate();
 	t_pins();
+	t_flags();
 	t_faults();
 	rename_replaces = 1;	/* the fault runs again with renames that replace: nothing may rely on either rule */
 	t_faults();

@@ -24,7 +24,7 @@
 #include <ps2emu/libc.h>
 #include <ps2emu/io.h>
 #include "lr.h"
-#if defined(LR_GA)
+#if defined(LR_GA) || defined(LR_GXA2) || defined(LR_GXHOLD)
 #include <ps2emu/patch.h>	/* hook_function (the game-audio copier) */
 #endif
 
@@ -43,7 +43,9 @@
 
 /* 12-03 night: LR_HS_ONLY=1 (the headset diagnostic helper) keeps only the prism_hs watcher below: the census
  * no longer fits beside it in the 64 KB window, and its lines filled the log before the game ran */
-#if !defined(LR_HS_ONLY)
+/* 12-09: LR_HUBFIX=1 (lr_hubfix.h) needs the sig check, the regions and R from here even in a release (LR_HS_ONLY) build;
+ * the census itself stays out of those (#if !defined(LR_HS_ONLY) around it below) */
+#if !defined(LR_HS_ONLY) || defined(LR_HUBFIX)
 #if defined(PS2GXEMU)
 /* ---- ps2_gxemu (E01, 4.93): lr_g8.c's constants and sig table (lr/g8/tools/g8_sigwords.py, 28 words, 7 slots) ---- */
 #define CEN_HCCA_PTR	0x17752A8ULL	/* u64: EA of dev0 dma0; +0x170 holds the OHCI-side device array */
@@ -169,6 +171,7 @@ static u64 cen_r(void)
 	return CEN_R;
 }
 
+#if !defined(LR_HS_ONLY)
 static u64 cen_devs(void)
 {
 	u64 h = RD64(CEN_HCCA_PTR), b;
@@ -178,6 +181,7 @@ static u64 cen_devs(void)
 	b = RD64(h + CEN_HCCA_ARR);
 	return ea_ok(b, (CEN_ID_HI + 1) * CEN_DEV_SZ) ? b : 0;
 }
+#endif
 #else
 /* the A01 gate (RE note 8): the three values the inits write; until then the census waits. Never a value it read is
  * followed: the constants are used once the gate holds. */
@@ -191,12 +195,598 @@ static u64 cen_r(void)
 	return cen_gate() ? CEN_R_VALUE : 0;
 }
 
+#if !defined(LR_HS_ONLY)
 static u64 cen_devs(void)
 {
 	return cen_gate() && ea_ok(CEN_DEVS_VALUE, (CEN_ID_HI + 1) * CEN_DEV_SZ) ? CEN_DEVS_VALUE : 0;
 }
 #endif
+#endif
 
+#if defined(LR_HUBFIX)
+/* ---- 12-09: two hub devices on the PS2 side (lr_hubfix.h: why, what, and the only stores into the emulator's state).
+ * Runs once per disc command after the sig check passed. The ED window = the model's IOP RAM as the hub model itself
+ * maps a guest INT ED (re_notes/hwemu_usb_passthrough section 11.10): E01 4_0000_0000, A01 1_0000_0000, 2 MB each. */
+#if defined(PS2GXEMU)
+#define HF_ED_LO	0x400000000ULL
+#else
+#define HF_ED_LO	0x100000000ULL
+#endif
+#define HF_RD8(a)	RD8(a)
+#define HF_RD32(a)	RD32(a)
+#define HF_RD64(a)	RD64(a)
+#define HF_WR8(a, v)	(*(volatile u8 *)(u64)(a) = (u8)(v))
+#define HF_NOW()	lr_tb()
+#define HF_HOLD		(70 * LR_TB_PER_MS)
+#define HF_ED_OK(ea)	((ea) >= HF_ED_LO && (ea) + 16 <= HF_ED_LO + 0x200000ULL)
+#define HF_LE32(w)	((((w) & 0xFFu) << 24) | (((w) & 0xFF00u) << 8) | (((w) >> 8) & 0xFF00u) | ((w) >> 24))
+#define HF_WR64(a, v)	(*(volatile u64 *)(u64)(a) = (u64)(v))
+#if defined(PS2GXEMU)
+static u32 hf_nlog;		/* one line per store into the emulator's state ("hf a|d|e <n>"), at most 64 */
+#define HF_LOG1(f, v)	do { if (hf_nlog < 64) { hf_nlog++; lr_log(f, v); } } while (0)
+#else
+#define HF_LOG1(f, v)	((void)0)	/* A01: no room (the census's own "chg" lines show the recs' states) */
+#endif
+#include "lr_hubfix.h"
+
+#if defined(LR_DIAG_SLIM) && defined(PS2GXEMU)
+/* 12-09 11:4x (a session), diagnostic only: trace the hub model's attach state per poll, BEFORE the fix acts. Logs only
+ * what changed since the last poll: "x <ms> s<step> b<busy>" when anything changed, then one "  r<id> t<type> s<state>
+ * p<parent> m<bitmap> a<n>" row per changed rec (a = hf_armed + 3 for a hub with an INT ED: 4 armed, 3 not armed,
+ * 2 not a hub ED, 1 bad ED pointer; 0 = not a hub or no ED). Read only. Empty recs match the zeroed shadow: no row. Flushed to the file at most every 500 ms. Run 4 (11:33) showed the census stops at its 32-line
+ * cap while the hubs are still at state 1, so where the second DS4's attach stops was not visible. */
+static u8 tr_v[HF_IDMAX + 1][5];
+static u8 tr_step = 0xFF;
+static u32 tr_busy = 0xFFFFFFFFu, tr_lines;
+static u64 tr_flush;
+static u8 tr_dirty;	/* logged since the last flush: hubfix_poll flushes once 500 ms passed (run 6 lost a burst's end) */
+static u8 dn_due;	/* hf_trace saw a type-6 rec change: hubfix_poll dumps the shadow state (dn_dump) */
+
+static void hf_trace(u64 R)
+{
+	u32 i, hdr = 0, ms = (u32)(lr_tb() / LR_TB_PER_MS);
+	u8 st = HF_RD8(R + HF_STEP);
+	u32 b = HF_RD32(R + HF_BUSY);
+
+	if (tr_lines >= 300)
+		return;
+	if (st != tr_step || b != tr_busy)
+	{
+		lr_log("x %u s%u b%u\n", ms, st, b);
+		tr_step = st;
+		tr_busy = b;
+		tr_lines++;
+		hdr = 1;
+	}
+	for (i = 1; i <= HF_IDMAX && tr_lines < 300; i++)
+	{
+		u64 r = HF_REC(R, i);
+		u8 v[5];
+
+		v[0] = HF_RD8(r + 0x28);
+		v[1] = HF_RD8(r + 0x29);
+		v[2] = (u8)HF_RD32(r + 0x20);
+		v[3] = HF_RD8(r + 0x2C);
+		v[4] = (u8)(v[0] == 1 && HF_RD64(r + 0x18) ? hf_armed(R, i) + 3 : 0);
+		if (v[0] == tr_v[i][0] && v[1] == tr_v[i][1] && v[2] == tr_v[i][2] && v[3] == tr_v[i][3] && v[4] == tr_v[i][4])
+			continue;
+		if (!hdr)
+		{
+			lr_log("x %u s%u b%u\n", ms, st, b);
+			tr_lines++;
+			hdr = 1;
+		}
+		lr_log("  r%u t%u s%u p%u m%x a%u\n", i, v[0], v[1], v[2], v[3], v[4]);
+		tr_lines++;
+		tr_v[i][0] = v[0];
+		tr_v[i][1] = v[1];
+		tr_v[i][2] = v[2];
+		tr_v[i][3] = v[3];
+		tr_v[i][4] = v[4];
+		if (v[0] == 6 && v[1] == 3)
+			dn_due = 1;	/* a pass-through device was addressed: dump the shadow state below */
+	}
+	if (hdr)
+		tr_dirty = 1;
+}
+
+/* 12-09 12:3x (a session), diagnostic only: the pass-through's shadow state, to see what breaks when the second pad runs
+ * (run 7: every DS4 read rc 5 from about then on). "dn <ms> <why> h<head> f<free> eb<dma0 EA> ed<dma0 bus>", then one
+ * "  n<node> k<key> i<id> v<+0x10> t<+0x14 | +0x15 << 8>" per used node (the list at R+0xA9C up to the free head
+ * R+0x35D8, at most 8; RE 0x86B08 / 0x86D00: key = the guest ED's EA, +8 the rec id), per pass-through rec (type 6;
+ * 14:5x: its raw "  r" line dropped for room) its current ED "  e<id> <ptr> <4 words>" when the
+ * pointer is in R, a known region or the IOP window, that ED's head TD "  t" and up to 2 next EDs "  >". Words raw.
+ * Read only. THE RAM LOG IS 12 KB FOR THE WHOLE SESSION (run 7 used 10.7 KB, ~5.3 KB before PADEMU ran) and a dump is
+ * ~0.9 KB: so only in the game (PADEMU's record found, called at least once), at most 3 when a pass-through rec
+ * reaches state 3 ("a"; 14:5x: was 2 + 1 'e' on a pad's first read error), each followed by an "rs" line. */
+static u32 dn_na;
+static u64 dn_t;
+static u8 pd_seen;	/* pd_watch_slim has found PADEMU's record (the game, not OPL's menu) */
+
+static int dn_okp(u64 R, u64 p, u64 n)
+{
+	return (p >= R && p + n <= R + 0x3700) || ea_ok(p, n) || HF_ED_OK(p);
+}
+
+/* a descriptor's bus address -> its EA: the walker's own translation (0x86ED0: bus = EA - *(u64)0x1774EB8 +
+ * *(u64)0x1774ED8) on the little-endian word (14:40 run: the shadow descriptors are LE); see rs_ea */
+#define DN_EB	0x1774EB8ULL
+#define DN_ED	0x1774ED8ULL
+
+/* 12-09 14:5x (a session), diagnostic only: the REAL controller's periodic schedule. E01HQ (14:40 run) showed the
+ * second DS4's shadow IN ED (FA 6 EP 4) linked ahead of the first pad's EDs, not halted, not skipped, its head TD never
+ * touched (CC 0xE), while its OUT ED's one TD completed. Is that IN ED reachable from the real HCCA, and is anything
+ * else polling the same endpoint? OHCI0's MMIO base is the u64 at 0x17752B0 (MEASURED: init 0x75774 stores
+ * 0x60000000; G8 note); HcRevision must read 0x10. The REGISTERS read big-endian with a plain load (lr.h lr_rd;
+ * MEASURED 12-01 g8probe on this E01: "O0 rev 00000010 ... hcca c0000000"). Byte order in DMA memory (16:44 run
+ * hf8_e01hq3: the LE-only walk found nothing): the HCCA and gxemu's static EDs sit in dev0 dma0 (lpar 0x80000000,
+ * mapping flag 1) in the PPU's own order (gxemu stores a static's NextED with a plain stw at 0x86EE0; the end static
+ * 0x80002280 reads 0x00004000 = the skip bit); the shadow EDs / TDs in dma2 (flag 2) are byte-swapped (0x86D44..).
+ * So dma0 is read as is, the rest swapped; a pointer that fails in that order is tried in the other one, counted
+ * in "x". Every one of the 32 interrupt slots is walked (at most 40 EDs
+ * each); logs "rs <ms> <why> h<HcHCCA> c<HcPeriodCurrentED> f<HcFmNumber> x<swapped pointers> |" then, per distinct ED with FA != 0 (at
+ * most 8, first seen first), " <FA>.<EP><c|o|i>@<EA low 16 bits>:<slots that reach it><q<CC of the head TD> | -0 empty>
+ * <H halted | .><K skip bit | .>". A bad base / revision: "h0 c0 f<the base> |" and nothing walked. Read only.
+ * At most 8 lines (trpd5). */
+#define RS_BASE	0x17752B0ULL
+static u32 rs_lines;
+
+static u32 rs_x;
+
+static __attribute__((noinline)) u32 rs_rd(u64 a)
+{
+	u32 w = HF_RD32(a);
+
+	return (a >> 16) == 0x8000 ? w : HF_LE32(w);	/* dev0 dma0 as is, the rest swapped */
+}
+
+/* a bus pointer read in its region's byte order -> EA; if that fails, the other byte order (counted in rs_x) */
+static __attribute__((noinline)) u64 rs_ea(u64 R, u32 le)
+{
+	u32 k;
+
+	for (k = 0; k < 2; k++, le = HF_LE32(le))
+	{
+		u64 a = (u64)(le & ~0xFu) - HF_RD64(DN_ED) + HF_RD64(DN_EB);
+
+		if (le && dn_okp(R, a, 16))
+		{
+			rs_x += k;
+			return a;
+		}
+	}
+	return 0;
+}
+
+static __attribute__((noinline, optimize("O1"))) void rs_walk(u64 R, char why)
+{
+	u64 b = HF_RD64(RS_BASE), h, e, ea[8];
+	u32 s, k, j, n = 0, w, cnt[8];
+
+	if (rs_lines >= 8)	/* 12-10 trpd5: 8 (was 12; hf9 used 11.7 of the 12 KB log) */
+		return;
+	rs_lines++;
+	w = b == 0x60000000ULL && (HF_RD32(b) & 0xFF) == 0x10 ? HF_RD32(b + 0x18) : 0;	/* registers: big-endian */
+	h = rs_ea(R, w);
+	rs_x = 0;
+	for (s = 0; s < 32 && h && dn_okp(R, h, 0x80); s++)
+		for (k = 0, e = rs_ea(R, rs_rd(h + 4 * s)); k < 40 && e; k++, e = rs_ea(R, rs_rd(e + 12)))
+		{
+			if (!(rs_rd(e) & 0x7F))
+				continue;	/* a static (FA 0) */
+			for (j = 0; j < n && ea[j] != e; j++)
+				;
+			if (j == n && n < 8)
+			{
+				ea[n++] = e;
+				cnt[j] = 0;
+			}
+			if (j < n)
+				cnt[j]++;
+		}
+	lr_log("rs %u %c h%x c%x f%x x%u |", (u32)(lr_tb() / LR_TB_PER_MS), why, w, w ? HF_RD32(b + 0x1C) : 0,
+		w ? HF_RD32(b + 0x3C) & 0xFFFF : (u32)b, rs_x);
+	for (k = 0; k < n; k++)
+	{
+		u32 d0 = rs_rd(ea[k]), tp = rs_rd(ea[k] + 4), hp = rs_rd(ea[k] + 8);
+		u64 t = (hp & ~0xFu) != (tp & ~0xFu) ? rs_ea(R, hp) : 0;
+
+		lr_log(" %u.%u%c@%x:%u%c%x%c%c", d0 & 0x7F, (d0 >> 7) & 0xF, "coic"[(d0 >> 11) & 3], (u32)ea[k] & 0xFFFF, cnt[k],
+			t ? 'q' : '-', t ? rs_rd(t) >> 28 : 0, hp & 1 ? 'H' : '.', d0 & 0x4000 ? 'K' : '.');
+	}
+	lr_log("\n");
+}
+
+static __attribute__((noinline, optimize("O1"))) void dn_dump(u64 R, char why)
+{
+	u64 p, fr;
+	u32 i, k;
+
+	if (dn_na >= 3)	/* 14:5x: 3 'a' (game boot, the game's IOP reboot x2), no 'e' (an unplug's errors are expected) */
+		return;
+	dn_na++;
+	dn_t = lr_tb();
+	p = HF_RD32(R + 0xA9C);
+	fr = HF_RD64(R + 0x35D8);
+	lr_log("dn %u %c h%x f%x\n", (u32)(lr_tb() / LR_TB_PER_MS), why, (u32)p, (u32)fr);	/* eb/ed dropped (trpd4, room):
+													 * 16:44 run: 80000000 / c0000000 */
+	for (k = 0; k < 8 && p && p != fr && dn_okp(R, p, 0x18); k++)
+	{
+		lr_log("  n%x k%x i%u v%x t%x\n", (u32)p, (u32)HF_RD64(p), HF_RD32(p + 8), HF_RD32(p + 0x10),
+			(u32)HF_RD8(p + 0x14) | (u32)HF_RD8(p + 0x15) << 8);
+		p = HF_RD32(p + 0xC);
+	}
+	for (i = 1; i <= HF_IDMAX; i++)
+	{
+		u64 r = HF_REC(R, i), e;
+
+		if (HF_RD8(r + 0x28) != 6)
+			continue;
+		e = HF_RD64(r + 8);
+		if (!dn_okp(R, e, 16))
+		{
+			lr_log("  e%u %lx -\n", i, (unsigned long)e);
+			continue;
+		}
+		lr_log("  e%u %lx %x %x %x %x\n", i, (unsigned long)e, HF_RD32(e), HF_RD32(e + 4), HF_RD32(e + 8), HF_RD32(e + 12));
+		p = rs_ea(R, rs_rd(e + 8));	/* the ED's head TD: its CC is in word 0 */
+		if (p)
+			lr_log("  t %lx %x %x %x %x\n", (unsigned long)p, HF_RD32(p), HF_RD32(p + 4), HF_RD32(p + 8), HF_RD32(p + 12));
+		for (k = 0; k < 2 && (p = rs_ea(R, rs_rd(e + 12))) != 0 && p != e; k++)	/* the next EDs in its list */
+		{
+			e = p;
+			lr_log("  > %lx %x %x %x %x\n", (unsigned long)e, HF_RD32(e), HF_RD32(e + 4), HF_RD32(e + 8), HF_RD32(e + 12));
+		}
+	}
+	rs_walk(R, why);
+	tr_dirty = 1;
+}
+
+/* 12-09 11:5x (a session), diagnostic only: PADEMU's own record "PRISMPD1" (apply_prism.py p5/p7; the E01H carrier's
+ * PADEMU has it) read out of IOP RAM: did PADEMU take the second DS4? Scans 256 KB of the 2 MB IOP RAM per poll for
+ * copies (live + stale), keeps up to 4, follows the one with the highest call count. Logs
+ * "pd <ms> c<calls> f<flags> st<status> rx<reports> e<rxerr> sw<hand-overs>" when flags / status / rxerr / sw change,
+ * else every 3 s while rx moves. flags = en0 en1 on0 on1 inited mtap (bits 0-5) | cfg0 << 8 | cfg1 << 16; status =
+ * ds34pad[0].status | ds34pad[1].status << 8. Read only, at most 120 lines. */
+#define PD_MAG(a)	(RD32(a) == 0x50524953 && RD32((a) + 4) == 0x4d504431)	/* "PRIS" "MPD1" */
+#ifndef PD_SCAN
+#define PD_SCAN	0x40000		/* IOP-RAM bytes scanned per poll (LR_PD_SCAN: PC tests only) */
+#endif
+static u64 pd_a[4], pd_pos, pd_tlog;
+static int pd_n;
+static u32 pd_v[5], pd_lines, pd_pp[8];
+
+static u32 pd_rd(u64 a)
+{
+	u32 w = RD32(a);
+
+	return HF_LE32(w);
+}
+
+/* 12-09 12:3x: the E01HQ carrier's record adds per pad, at +0x58: rx[2], err[2] (count | rc << 16), tx[2] (LED / rumble
+ * OUT completions | rc << 16), rearm[2]; logged after "|" as "<rx0>/<rx1> e<err0>/<err1> t<tx0>/<tx1> a<re0>/<re1>"
+ * (an older carrier's record is shorter: those words are then whatever follows it). A line now comes when flags /
+ * status / sw / an error code change or a pad's first report or error arrives, else at most every 2 s while counts
+ * move (run 7's rc 5 stream used 97 lines in 30 s; 14:5x: every 8 s). A line with a change is followed by an "rs"
+ * line (rs_walk). At most 32 lines. */
+static void pd_watch_slim(u64 R)
+{
+	u64 a, end = pd_pos + PD_SCAN, at = 0;
+	u32 v[5], c, best = 0, rx, pp[8];
+	int k, ch;
+
+	for (a = pd_pos; a < end; a += 4)
+		if (PD_MAG(HF_ED_LO + a))
+		{
+			for (k = 0; k < pd_n && pd_a[k] != HF_ED_LO + a; k++)
+				;
+			if (k == pd_n && pd_n < 4)
+				pd_a[pd_n++] = HF_ED_LO + a;
+		}
+	pd_pos = end >= 0x200000 ? 0 : end;
+	if (!pd_pos)	/* a full pass done: forget copies that are gone (an IOP reboot reloads PADEMU elsewhere) */
+	{
+		for (k = 0; k < pd_n; )
+		{
+			if (PD_MAG(pd_a[k]))
+				k++;
+			else
+				pd_a[k] = pd_a[--pd_n];
+		}
+	}
+	for (k = 0; k < pd_n; k++)
+		if (PD_MAG(pd_a[k]) && (!at || pd_rd(pd_a[k] + 8) > best))
+			at = pd_a[k], best = pd_rd(pd_a[k] + 8);
+	if (!at || pd_lines >= 40)	/* 12-10 trpd5: 40 lines ~3.8 KB (hf9: the 32 ran out at the replug; E01HS's heal outcomes are st changes) */
+		return;
+	c = pd_rd(at + 0x08);
+	if (c && !pd_seen)	/* 14:5x: only a record PADEMU has called (run 14:40: a stale c0 copy at OPL's menu spent a dump) */
+	{
+		pd_seen = 1;
+		dn_due = 0;	/* a menu-time state 3 is stale now: the game's own attaches trigger the dumps */
+	}
+	v[0] = pd_rd(at + 0x20);	/* flags */
+	v[1] = pd_rd(at + 0x4C);	/* st */
+	v[2] = pd_rd(at + 0x54);	/* rxerr */
+	v[3] = pd_rd(at + 0x2C);	/* sw[4] */
+	rx = pd_rd(at + 0x50);
+	for (k = 0; k < 8; k++)
+		pp[k] = pd_rd(at + 0x58 + 4 * (u64)k);
+	ch = v[0] != pd_v[0] || v[1] != pd_v[1] || v[3] != pd_v[3] || (v[2] >> 16) != (pd_v[2] >> 16) || !v[2] != !pd_v[2];
+	for (k = 0; k < 6; k++)
+		if (k < 2 ? !pp[k] != !pd_pp[k] : (pp[k] >> 16) != (pd_pp[k] >> 16) || !pp[k] != !pd_pp[k])
+			ch = 1;
+	if (!ch && ((rx == pd_v[4] && v[2] == pd_v[2] && pp[2] == pd_pp[2] && pp[3] == pd_pp[3]) ||
+		lr_tb() - pd_tlog < 20000 * LR_TB_PER_MS))	/* 12-10 trpd5: 20 s (8 s spent 15 of hf9's 32 on counts) */
+		return;
+	pd_tlog = lr_tb();
+	lr_log("pd %u c%u f%x st%x rx%u e%x sw%x | %u/%u e%x/%x t%x/%x a%u/%u\n", (u32)(lr_tb() / LR_TB_PER_MS), c, v[0], v[1],
+		rx, v[2], v[3], pp[0], pp[1], pp[2], pp[3], pp[4], pp[5], pp[6], pp[7]);
+	pd_lines++;
+#if !defined(LR_GXA2) && !defined(LR_GXHOLD)	/* the hold builds: no room for the schedule walk ("rs" lines) */
+	if (R && ch && pd_seen)
+		rs_walk(R, 'p');
+#endif
+	for (k = 0; k < 4; k++)
+		pd_v[k] = v[k];
+	pd_v[4] = rx;
+	for (k = 0; k < 8; k++)
+		pd_pp[k] = pp[k];
+	tr_dirty = 1;
+}
+#if defined(LR_GXPROBE)
+/* 12-11 (gxprobe, lr/opl/gxprobe/README.md), diagnostic only, read only: the DS4 freeze at OPL's launch reset (5 of 5 with the
+ * DS4 in before the pick) hangs while gxemu's child-attach script runs (busy R+0x35F4 = the DS4's rec id), and the helper
+ * gets no poll after the IOP stops issuing disc commands. So at EVERY poll while busy != 0 one line, when anything but the
+ * pause counter changed since the last one, flushed at once:
+ *   "g <ms> s<step R+0x3603> b<busy> c<countdown R+0x35F0> n<R+0x34B0..B3 bytes> i<R+0x3604> r<R+0x40> k<pause count
+ *    u64 0x6EB520, low 32> h<parent rec +8 low 32>/<+0x18 low 32>/<+0x29>/<+0x2C>"
+ * (parent = the busy rec's +0x20; RE: lr/re_notes/gxemu_intdis_cleanup_2026-12-11.md). At most 48 lines. */
+#if !defined(LR_GXA1)
+#define GP_PAUSE_CNT	0x6EB520ULL
+static u32 gp_lines, gp_last[8];
+
+static __attribute__((noinline)) void gp_poll(u64 R)
+{
+	u32 v[8], i, d = 0;
+	u32 b = HF_RD32(R + HF_BUSY);
+	u64 pr;
+
+	if (!b || b > HF_IDMAX || gp_lines >= 48)
+		return;
+	i = HF_RD32(HF_REC(R, b) + 0x20);
+	pr = HF_REC(R, i <= HF_IDMAX ? i : 0);
+	v[0] = HF_RD8(R + HF_STEP) | b << 8;
+	v[1] = HF_RD32(R + 0x35F0);
+	v[2] = HF_RD32(R + 0x34B0);
+	v[3] = HF_RD8(R + 0x3604) | HF_RD32(R + 0x40) << 8;
+	v[4] = (u32)HF_RD64(pr + 8);
+	v[5] = (u32)HF_RD64(pr + 0x18);
+	v[6] = HF_RD8(pr + 0x29) | HF_RD8(pr + 0x2C) << 8;
+	for (i = 0; i < 7; i++)
+		if (v[i] != gp_last[i])
+			d = 1, gp_last[i] = v[i];
+	if (!d)
+		return;
+	lr_log("g %u s%u b%u c%u n%x i%u r%x k%x h%x/%x/%u/%x\n", (u32)(lr_tb() / LR_TB_PER_MS), v[0] & 0xFF, b, v[1], v[2],
+		v[3] & 0xFF, v[3] >> 8, (u32)RD64(GP_PAUSE_CNT), v[4], v[5], v[6] & 0xFF, v[6] >> 8);
+	gp_lines++;
+	lr_log_flush();
+}
+#endif /* !LR_GXA1 */
+#endif /* LR_GXPROBE */
+#endif /* LR_DIAG_SLIM && PS2GXEMU */
+/* 12-12 LR_GXHOLD = the hold alone, for release: no "a2" / "g" lines, only "a2: hooked" at entry. LR_GXA2 = hold + lines
+ * (helper gxa3: the console pass 2026-12-12_103953_freeze_A3). */
+#if defined(LR_GXA2) || defined(LR_GXHOLD)
+#if defined(LR_GA) && (defined(LR_GXA2) || defined(LR_PB_DIAG))
+#error "with LR_GA the hold runs in the copier's own hook of 0x87A60 (ga_walker): LR_GXHOLD only, not LR_PB_DIAG"
+#endif
+#if defined(LR_GXA2) && defined(LR_GXHOLD)
+#error "LR_GXA2 already holds: use one of LR_GXA2, LR_GXHOLD"
+#endif
+/* 12-12 (A2, lr/opl/gxprobe/A1_DESIGN.md): A1 polled from disc commands and never saw R+0x34B1 > 0 (run A1). The pass
+ * 0x87A60 itself is hooked instead, at stage2 entry (the LR_GA copier's hook point, proven on the E01 12-04). Its tail
+ * (0x88040) re-attaches only with B1 > 0, busy 0 and the countdown R+0x35F0 at 0; the tail is the countdown's only
+ * reader. So from poll 513 on the countdown is put back to 0x32 (gxemu's own value) BEFORE every pass, on the thread that
+ * runs the tail: no re-attach can start, a cleanup in mid-pass included. 15 s after the first pass that sees B1 > 0
+ * with busy 0 the stores stop: gxemu counts its 50 passes down and re-attaches by itself.
+ * The hook only sets words (no log call on that thread); the polls print them, flushed at once, on a state change and
+ * once a second while holding:
+ *   "a2 <ms> s<state 0 armed, 1 holding, 2 released> t<ms since the hold began> w<stores> n<R+0x34B0..B3> b<busy> p<polls>
+ *    q<all passes> r<R+0x40> i<R+0x3604> c<countdown>"
+ * 12-12 (A3 = A2 + this): also after the release, every 5 s, 12 lines: r 0 = the game has no USB driver running (PADEMU off);
+ * i stuck at 1 = its interrupt is never acknowledged: either way the pass leaves before the tail. */
+#define A2_PASS		0x87A60
+#define A2_HOLD_MS	15000
+#define A2_COUNT	0x32
+#if !defined(LR_GA)
+typedef u64 (*a2_h_t)(u64, u64, u64, u64);
+static const u32 a2_head[5] = { 0xf821ff61, 0x7c0802a6, 0xfbc10090, 0xebc2a1b0, 0xf80100b0 };
+static f_desc_t a2_o;
+#endif
+#if defined(LR_GXA2)
+static volatile u32 a2_armed, a2_state, a2_w, a2_q;	/* armed: the polls; state, w, t0: the hook */
+static volatile u64 a2_t0;
+static u32 a2_said = 9, a2_post;
+static u64 a2_last;
+#else
+static volatile u32 a2_armed, a2_state;	/* armed: the polls; state, t0: the hook */
+static volatile u64 a2_t0;
+#endif
+
+/* before every pass, on gxemu's own thread: from a2_pass, or from ga_walker in an LR_GA (release) build */
+static __inline__ __attribute__((always_inline)) void a2_hold(void)
+{
+#if defined(LR_GXA2)
+	a2_q++;
+#endif
+	if (a2_armed && a2_state != 2)
+	{
+		if (a2_state == 0 && HF_RD8(CEN_R + 0x34B1) && !HF_RD32(CEN_R + HF_BUSY))
+		{
+			a2_t0 = lr_tb();
+			a2_state = 1;
+		}
+		if (a2_state == 1 && lr_tb() - a2_t0 >= A2_HOLD_MS * LR_TB_PER_MS)
+			a2_state = 2;
+		else
+		{
+			*(volatile u32 *)(u64)(CEN_R + 0x35F0) = A2_COUNT;
+#if defined(LR_GXA2)
+			a2_w++;
+#endif
+		}
+	}
+}
+
+#if !defined(LR_GA)
+PS2EMU_HOOKED_FUNCTION(u64, a2_pass, (u64 a, u64 b, u64 c, u64 d))
+{
+	a2_hold();
+	return ((a2_h_t)(void *)&a2_o)(a, b, c, d);
+}
+
+void lr_a2_install(void)
+{
+	int k;
+
+	for (k = 0; k < 5; k++)
+		if (((u32 *)(u64)A2_PASS)[k] != a2_head[k])
+		{
+			lr_log("a2: word %d differs, not hooked\n", k);
+			return;
+		}
+	hook_function(A2_PASS, a2_pass, &a2_o);
+	lr_log("a2: hooked\n");
+}
+#endif /* !LR_GA */
+
+#if defined(LR_GXA2)
+static __attribute__((noinline)) void a2_poll(u64 R, u32 polls)
+{
+	u32 st;
+	u64 now = lr_tb();
+
+	if (polls <= 512)
+		return;
+	a2_armed = 1;
+	st = a2_state;
+	if (st == a2_said && (st == 0 || (st == 2 && a2_post >= 12) || now - a2_last < (st == 1 ? 1000 : 5000) * LR_TB_PER_MS))
+		return;
+	if (st == 2)
+		a2_post++;
+	a2_said = st;
+	a2_last = now;
+	lr_log("a2 %u s%u t%u w%u n%x b%u p%u q%u r%x i%u c%u\n", (u32)(now / LR_TB_PER_MS), st, st ? (u32)((now - a2_t0) / LR_TB_PER_MS) : 0,
+		a2_w, HF_RD32(R + 0x34B0), HF_RD32(R + HF_BUSY), polls, a2_q, HF_RD32(R + 0x40), HF_RD8(R + 0x3604), HF_RD32(R + 0x35F0));
+	lr_log_flush();
+}
+#endif /* LR_GXA2 */
+#endif /* LR_GXA2 || LR_GXHOLD */
+#if defined(LR_DIAG_SLIM) && defined(PS2GXEMU)
+#if defined(LR_GXPROBE)
+#if defined(LR_GXA1)
+/* 12-11 (A1 H-pend, lr/opl/gxprobe/A1_DESIGN.md): the freeze needs the DS4 re-attached to the booting game IOP (gxemu's
+ * pass tail 0x88040 starts it when R+0x34B1 > 0, busy 0, countdown 0); a DS4 plugged later is fine. So after p512, at
+ * every poll with busy 0 and B1 > 0, B1 is stored here and written 0 (only the IntDisable cleanup sets it, only the tail
+ * consumes it); 15 s after the first such poll, with busy 0, B1 = the recs still marked +0x29 == 1. Lines:
+ *   "a1 see <ms> p<polls> n<B0..B3> b<busy>"  the first 4 polls that see B1 > 0 (held or not)
+ *   "a1 hold <ms> p<polls> n<B0..B3>"         the window opens (first write)
+ *   "a1 go <ms> p<polls> w<writes> r<restored>"  release */
+#define A1_HOLD_MS	15000
+static u32 a1_polls, a1_writes, a1_see;
+static u8 a1_state;	/* 0 armed (after p512), 1 holding, 2 done */
+static u64 a1_t0;
+
+static __attribute__((noinline)) void a1_poll(u64 R)
+{
+	u32 b = HF_RD32(R + HF_BUSY), n = HF_RD32(R + 0x34B0), i, k = 0;
+	u8 p = HF_RD8(R + 0x34B1);
+
+	if (a1_polls <= 512 || a1_state == 2)
+		return;
+	if (p && a1_see < 4)
+	{
+		a1_see++;
+		lr_log("a1 see %u p%u n%x b%u\n", (u32)(lr_tb() / LR_TB_PER_MS), a1_polls, n, b);
+		lr_log_flush();
+	}
+	if (b)
+		return;
+	if (p)
+	{
+		if (!a1_state)
+		{
+			a1_state = 1;
+			a1_t0 = lr_tb();
+			lr_log("a1 hold %u p%u n%x\n", (u32)(a1_t0 / LR_TB_PER_MS), a1_polls, n);
+			lr_log_flush();
+		}
+		if (HF_RD32(R + HF_BUSY) == 0)	/* re-checked just before the store */
+		{
+			HF_WR8(R + 0x34B1, 0);
+			a1_writes++;
+		}
+	}
+	if (a1_state == 1 && lr_tb() - a1_t0 >= A1_HOLD_MS * LR_TB_PER_MS)
+	{
+		for (i = 1; i <= HF_IDMAX; i++)
+			if (HF_RD32(HF_REC(R, i)) && HF_RD8(HF_REC(R, i) + 0x29) == 1)
+				k++;
+		if (k && !HF_RD8(R + 0x34B1))
+			HF_WR8(R + 0x34B1, k);
+		a1_state = 2;
+		lr_log("a1 go %u p%u w%u r%u\n", (u32)(lr_tb() / LR_TB_PER_MS), a1_polls, a1_writes, k);
+		lr_log_flush();
+	}
+}
+#endif /* LR_GXA1 */
+#endif /* LR_GXPROBE */
+#endif
+
+static void hubfix_poll(void)
+{
+	u64 R = cen_r();
+
+#if defined(PS2HWEMU)
+	rng_build();
+	if (!ea_ok(R, 0x3700))	/* as the census: the A01's R is only touched inside a known region */
+		return;
+#endif
+#if defined(LR_DIAG_SLIM) && defined(PS2GXEMU)
+	if (R)
+		hf_trace(R);
+	pd_watch_slim(R);
+#if defined(LR_GXPROBE)
+#if !defined(LR_GXA1)	/* the A1 build: no room for both; its own "a1" lines and the x / r rows show the script */
+	if (R)
+		gp_poll(R);
+#endif
+#if defined(LR_GXA1)
+	if (R)
+		a1_poll(R);
+#endif
+#elif !defined(LR_GXHOLD)	/* (the hold build: no room for dn_dump either) */
+	if (R && dn_due && pd_seen)	/* held until the game's PADEMU is found: a menu-time state 3 dumps at game start */
+	{
+		dn_due = 0;
+		dn_dump(R, 'a');
+	}
+#endif
+	if (tr_dirty && lr_tb() - tr_flush > 500 * LR_TB_PER_MS)
+	{
+		tr_flush = lr_tb();
+		tr_dirty = 0;
+		lr_log_flush();
+	}
+#endif
+	if (R)
+		hubfix(R);
+}
+#endif
+
+#if !defined(LR_HS_ONLY)
 static void hexs(char *out, u64 a, u32 n)
 {
 	u32 i;
@@ -314,9 +904,12 @@ static void census(const char *tag, int all)
 	if (all)
 		lr_log("usb %s: %d devices, %u lines so far, %d regions\n", tag, seen, cen_lines, cen_nrng);
 }
-#endif /* !LR_HS_ONLY */
+#endif /* !LR_HS_ONLY: the census */
+#endif /* !LR_HS_ONLY || LR_HUBFIX */
 
-#if defined(PS2GXEMU)
+/* 12-09: LR_DIAG_SLIM leaves out the headset watcher (the IOP scan for PRISMHS1 and its "hs" lines): a two-hub USB pad
+ * diagnostic needs none of it, and it is most of what keeps census + LR_HUBFIX out of the 64 KB window */
+#if defined(PS2GXEMU) && !defined(LR_DIAG_SLIM)
 /* ---- prism_hs counters (12-03, a session): OPL's headset module (lr/opl/prism_hs) keeps a struct in IOP RAM behind the
  * magic "PRISMHS1" (lr/opl/prism_hs/hs_stats.h: 19 u32 after it, little-endian). The E01 maps IOP RAM at EA
  * 0x4_0000_0000 (re_notes/headset_in_emulator 1.1). Read-only: a word-aligned scan of the 2 MB for the magic until one
@@ -329,6 +922,10 @@ static void census(const char *tag, int all)
 #define HS_IOP		0x400000000ULL
 #define HS_IOP_SZ	0x200000ULL
 #define HS_STEP		0x40000ULL	/* scanned per call: 64K words, so a disc command waits well under a millisecond */
+#define HS_NAT		3		/* live record plus stale copies left by the IOP loader */
+#if defined(LR_REL)
+static u64 ga_scan_pos, ga_scan_tb;
+#else
 #define HS_NW		31		/* "PRISMHS2" (12-03 night): 31 words; "PRISMHS1": the first 19 */
 #if defined(LR_HS_ONLY)
 #define HS_READ		HS_NW
@@ -337,8 +934,6 @@ static void census(const char *tag, int all)
 #define HS_STEP_NOW(p)	(!((p) & 63))
 #define HS_READ		19		/* the full build (census + watcher) has no room for more: 19 words of either */
 #endif
-#define HS_NAT		3		/* copies kept: the live struct, and stale ones (an IRX load buffer freed after
-					 * LoadModuleBuffer still holds the initial values) */
 #define HS_MAX_LINES	30
 /* 12-03 night: the log filled before SOCOM's mission (the census and snapshots take the 12 KB), so the hs lines
  * never reached the part that mattered. A ring of records in the log FILE's unused span (the RAM log is 0..0x3000,
@@ -390,6 +985,10 @@ static int pd_magic(u64 a)
 }
 #endif
 
+#endif /* LR_HS_ONLY */
+#endif /* !LR_REL */
+
+#if defined(LR_HS_ONLY)
 /* keep a newly found copy unless it is already listed (a rescan finds the old ones again) */
 static int ws_add(u64 *at, int *nat, u64 a)
 {
@@ -404,6 +1003,7 @@ static int ws_add(u64 *at, int *nat, u64 a)
 	return 1;
 }
 
+#if !defined(LR_REL)
 /* static: a 512-byte record is not put on the disc-command caller's stack. tag 'h' = prism_hs, 'p' = PADEMU */
 static void hs_ring(const char *tag, u32 polls, const u32 *v, int nw)
 {
@@ -485,7 +1085,8 @@ static void pd_watch(u32 polls)
 	hs_ring("pd", polls, v, PD_NW);
 }
 #endif
-#endif
+#endif /* !LR_REL */
+#endif /* LR_HS_ONLY */
 
 /* 12-04 11:3x: OFF unless LR_AU_PROBE. On the E01 the first P1 read of EA 0x10_0000_0000 (the old probe) coincided with
  * the whole emulator stopping (run pd1_bully_run1: game healthy at 5450.8 s, P1 due ~5451 s, no ring record or heartbeat
@@ -639,7 +1240,9 @@ static u64 ga_at, ga_c[HS_NAT];	/* the live ring; the candidates the disc-comman
 static int ga_cn;
 static u32 ga_cb[HS_NAT], ga_idx = 0xffffffffu, ga_quiet, ga_wr, ga_src, ga_blk = 4;
 static int ga_favg = 16 * GA_TARGET;	/* the smoothed fill x 16 */
+#if !defined(LR_REL)
 static u32 ga_n[6];		/* structs copied, frames dropped, frames repeated, structs skipped, quiet ticks, max tick (tb) */
+#endif
 
 static u32 ga_le(u32 w)
 {
@@ -705,7 +1308,9 @@ static f_desc_t mv_go, mv_to;
 static u8 mv_lv[3] = { 8, 8, 8 };	/* Mic, Chat, Game */
 static u8 mv_sel;
 static char mv_txt[8];
+#if !defined(LR_REL)
 static u32 mv_n[2];			/* getter calls for id 15; key steps */
+#endif
 
 static void mv_text(void)
 {
@@ -737,9 +1342,16 @@ typedef u64 (*mv_t_t)(u64, u64, u64, u64);
 
 PS2EMU_HOOKED_FUNCTION(u64, mv_getter, (u64 id))
 {
-	if ((u32)id == 15)
+	u32 i = (u32)id;
+
+	/* 12-08: the footer (0x15C150) shows 15 "Charge Level", or 16 "Charging" / 19 "Charge Complete" / 17 "Charging
+	 * Failed" by the pad's status byte (0xEE / 0xEF / 0xF1): all four become the line, so a charging pad keeps it.
+	 * Only the footer asks for these ids (its getter 0xA1E34 -> 0x156FA8; no other getter call passes 16, 17, 19). */
+	if (i == 15 || i == 16 || i == 17 || i == 19)
 	{
+#if !defined(LR_REL)
 		mv_n[0]++;
+#endif
 		return (u64)mv_txt;
 	}
 	return ((mv_g_t)(void *)&mv_go)(id);
@@ -766,14 +1378,197 @@ PS2EMU_HOOKED_FUNCTION(u64, mv_tick, (u64 a, u64 b, u64 c, u64 d))
 		mv_lv[mv_sel]--;
 	if ((p & 0x20) && mv_lv[mv_sel] < 10)
 		mv_lv[mv_sel]++;
+#if !defined(LR_REL)
 	mv_n[1]++;
+#endif
 	mv_text();
 	return r;
 }
+
+#if defined(LR_PB)
+/* 12-08 (Bananafuzzbuddy: "fix the volume line and ds4 ps button"): the DS4's PS button under PADEMU (Todoist 6j6vMfVx9VXhMF8V).
+ * PADEMU passes the DS4 to the PS2 side, so the emulator never sees its PS button. OPL's PADEMU publishes it, with the
+ * DS4's buttons in the PS2 layout, in "PRISMPS2" (opl_patch/apply_prism.py); this wraps the emulator's pad reader
+ * 0x7ECA8(port, buf) (only caller: the per-frame poll 0x15669C, display thread; re_notes/gxemu_ps_button_2026-12-03.md).
+ * For port 0, while a DS4 reports: the port reads connected (an empty port already holds the stock idle record from
+ * 0x7F0A8, so the poll's 3-frame connect history is met), buf[0x1A] = 0xFF while PS is held (the poll makes it 0x10000
+ * and the stock menu code opens on the release), and while the menu is open the DS4's buttons are ANDed into buf[3..4]
+ * (active low), so a DS4-only console can drive the menu. A record counts only while its words move (the DS4 report
+ * counter): a stale copy from an earlier IOP session never does. */
+#define PB_READ		0x7ECA8
+#define PB_MENU2	0x235C0B0
+static const u32 pb_head[5] = { 0xf821ff81, 0x7c0802a6, 0xe922a068, 0xf8010090, 0x78602ea4 };
+static f_desc_t pb_o;
+static u64 pb_c[HS_NAT];
+static int pb_cn;
+static u32 pb_last[HS_NAT];
+static u8 pb_quiet[HS_NAT];
+static u8 pb_live;
+/* m12 (E01 12-08 m11d trace: the menu opened, then on its first top-page frame the tick closed it from 0x1691D4,
+ * because 0x15622C(F) = bit F of the pad driver's connected mask (0x79B80) was 0: port 0 has no real pad). The menu's
+ * own check is hooked (callers: 0x166BD4 and 0x1689D8, menu code only): port 0 counts while the DS4 reports. */
+#define PB_CONN		0x15622C
+static const u32 pc_head[5] = { 0xf821ff71, 0x7c0802a6, 0xfba10078, 0x7c7d1b78, 0xf80100a0 };
+static f_desc_t pc_o;
+typedef u64 (*pc_t)(u64);
+
+PS2EMU_HOOKED_FUNCTION(u64, pb_conn, (u64 port))
+{
+	if ((u32)port == 0 && pb_live)
+		return 1;
+	return ((pc_t)(void *)&pc_o)(port);
+}
+
+static int pb_magic(u64 a)
+{
+	return RD32(a) == 0x50524953 && RD32(a + 4) == 0x4d505332 && ga_le(RD32(a + 8)) == (u32)(a - HS_IOP);	/* "PRISMPS2", self */
+}
+
+/* the sum of a record's four words (it moves with every report); *or = the OR of its valid ones */
+static u32 pb_sum(u64 a, u32 *or)
+{
+	u32 w, sum = 0, o = 0;
+	int s;
+
+	for (s = 0; s < 4; s++)
+	{
+		w = ga_le(RD32(a + 12 + 4 * s));
+		sum += w;
+		if (w & 2)
+			o |= w;
+	}
+	*or = o;
+	return sum;
+}
+
+/* a new record starts as not moving */
+static void pb_new(int k)
+{
+	u32 o;
+
+	pb_last[k] = pb_sum(pb_c[k], &o);
+	pb_quiet[k] = 255;
+}
+
+/* bit 1: a DS4 reports; bit 0: PS held; bits 8..23: its buttons (PS2 layout, pressed = 1) */
+static u32 pb_state(void)
+{
+	u32 st = 0, o, sum;
+	int k;
+
+	for (k = 0; k < pb_cn; k++)
+	{
+		if (!pb_magic(pb_c[k]))
+		{
+			pb_cn = 0;		/* an IOP reboot: ga_scan finds the new one */
+			return 0;
+		}
+		sum = pb_sum(pb_c[k], &o);
+		if (sum != pb_last[k])
+		{
+			pb_last[k] = sum;
+			pb_quiet[k] = 0;
+		}
+		else if (pb_quiet[k] < 255)
+			pb_quiet[k]++;
+		if (pb_quiet[k] < 30)		/* about half a second without a report: not live */
+			st |= o;
+	}
+	return st & 0xFFFF03u;
+}
+
+typedef u64 (*pb_t)(u64, u64);
+
+#if defined(LR_PB_DIAG)
+/* 12-08 diag (m10 on the E01: DS4 PS opens the menu, it closes at once): every menu page change with its caller, and
+ * port 0's state whenever it changes, into the RAM log; lr_usbcen_poll flushes it to the file */
+#define PD_SETPAGE	0x1652D0
+static const u32 pd_head[5] = { 0xe942caf0, 0x7c0802a6, 0xf821ff71, 0xfbc10080, 0x7c9e2378 };
+static f_desc_t pd_o;
+static u32 pd_n, pd_fr, pd_v[4];
+static u8 pd_dirty;
+typedef u64 (*pd_t)(u64, u64);
+
+PS2EMU_HOOKED_FUNCTION(u64, pd_page, (u64 page, u64 b))
+{
+	u64 lr = *(u64 *)(*(u64 *)__builtin_frame_address(0) + 32);
+
+	if (pd_n < 400)
+	{
+		pd_n++;
+		pd_dirty = 1;
+		lr_log("pg f%u %x,%x from %x C%x E%x\n", pd_fr, (u32)page, (u32)b, (u32)lr, RD32(MV_PAGE), RD32(PB_MENU2));
+	}
+	return ((pd_t)(void *)&pd_o)(page, b);
+}
+
+static void pd_frame(u32 st, u64 r, const u8 *b)
+{
+	u32 v[4];
+	int k, ch = 0;
+
+	pd_fr++;
+	v[0] = RD32(MV_PAGE) | RD32(PB_MENU2) << 8 | RD32(MV_PORT) << 16;
+	v[1] = RD32(0x231AEF8);
+	v[2] = st;
+	v[3] = (u32)r | (u32)b[0x1A] << 24;
+	for (k = 0; k < 4; k++)
+		if (v[k] != pd_v[k])
+		{
+			pd_v[k] = v[k];
+			ch = 1;
+		}
+	if (ch && pd_n < 400)
+	{
+		pd_n++;
+		pd_dirty = 1;
+		lr_log("pb f%u CEF %x cur0 %x st %x r/h/m/1A %x b34 %02x%02x\n", pd_fr, v[0], v[1], v[2], v[3], b[3], b[4]);
+	}
+}
+#define PD_FRAME(st, r, b)	pd_frame(st, r, b)
+#else
+#define PD_FRAME(st, r, b)
+#endif
+
+PS2EMU_HOOKED_FUNCTION(u64, pb_read, (u64 port, u64 buf))
+{
+	u64 r = ((pb_t)(void *)&pb_o)(port, buf);
+	u8 *b = (u8 *)buf;
+	u32 st, open;
+
+	if ((u32)port != 0 || !pb_cn)
+		return r;
+	st = pb_state();
+	pb_live = (u8)((st >> 1) & 1);
+	open = RD32(MV_PAGE) || RD32(PB_MENU2);
+	if (!(st & 2))
+	{
+		PD_FRAME(st, r, b);
+		return r;
+	}
+	if (!(u32)r)
+	{
+		b[0x1E] = 1;
+		r = 1;
+	}
+	if (open)
+	{
+		b[3] &= (u8)~(st >> 8);
+		b[4] &= (u8)~(st >> 16);
+	}
+	if (st & 1)
+		b[0x1A] = 0xFF;
+	PD_FRAME(st, r, b);
+	return r;
+}
+#endif
 #endif
 
 static void ga_tick(void)
 {
+#if defined(LR_PB_DIAG)
+	return;		/* 12-08 diag build: no game audio copier (room for the menu trace) */
+#endif
 	u64 g = 0;
 	u32 b, idx, fill, i;
 	int k;
@@ -808,7 +1603,9 @@ static void ga_tick(void)
 	}
 	else if (!ga_at || ++ga_quiet > 20)
 	{
+#if !defined(LR_REL)
 		ga_n[4]++;			/* no speaker request for 20 ms: not streaming, or not ours any more */
+#endif
 		ga_idx = 0xffffffffu;
 		ga_blk = 4;
 		return;
@@ -835,10 +1632,12 @@ static void ga_tick(void)
 			if (k < -4)
 				k = -4;
 			nf = (u32)(64 - k);
+#if !defined(LR_REL)
 			if (k > 0)
 				ga_n[1] += (u32)k;
 			else
 				ga_n[2] += (u32)-k;
+#endif
 		}
 		ga_block(g, ga_src, ga_blk, nf);
 		ga_blk++;
@@ -864,10 +1663,14 @@ static void ga_tick(void)
 	ga_idx = (ga_idx + 1) & 3;
 	if (fill > GA_N - 512)
 	{
-		ga_n[3]++;			/* the reader is far behind: skip this struct */
-		return;
+#if !defined(LR_REL)
+		ga_n[3]++;
+#endif
+		return;				/* the reader is far behind: skip this struct */
 	}
+#if !defined(LR_REL)
 	ga_n[0]++;
+#endif
 	ga_blk = 1;				/* block 0 now, 1..3 on the next ticks */
 	ga_block(g, ga_src, 0, 64);
 }
@@ -876,12 +1679,22 @@ typedef u64 (*ga_h_t)(u64, u64, u64, u64);
 
 PS2EMU_HOOKED_FUNCTION(u64, ga_walker, (u64 a, u64 b, u64 c, u64 d))
 {
-	u64 r = ((ga_h_t)(void *)&ga_o)(a, b, c, d), t = lr_tb();
+	u64 r;
+
+#if defined(LR_GXHOLD)
+	a2_hold();	/* 12-12: the DS4's launch re-attach, held before the pass (its tail starts it) */
+#endif
+	r = ((ga_h_t)(void *)&ga_o)(a, b, c, d);
+#if !defined(LR_REL)
+	u64 t = lr_tb();
+#endif
 
 	ga_tick();
+#if !defined(LR_REL)
 	t = lr_tb() - t;
 	if (t > ga_n[5])
 		ga_n[5] = (u32)t;
+#endif
 	return r;
 }
 
@@ -893,11 +1706,17 @@ int lr_usbcen_install(void)
 	for (k = 0; k < 5; k++)
 		if (((u32 *)(u64)GA_WALKER)[k] != ga_head[k])
 		{
+#if !defined(LR_REL)
 			lr_log("ga: walker word %d is %08x, not %08x: nothing hooked\n", k, ((u32 *)(u64)GA_WALKER)[k], ga_head[k]);
+#endif
 			return -1;
 		}
+#if !defined(LR_PB_DIAG)
 	hook_function(GA_WALKER, ga_walker, &ga_o);
+#endif
+#if !defined(LR_REL)
 	lr_log("ga: walker hooked\n");
+#endif
 #if defined(LR_MV)
 	{
 		/* the emulator addresses go through a register the compiler cannot see into: written plainly, ppu-gcc folded
@@ -913,11 +1732,72 @@ int lr_usbcen_install(void)
 	mv_text();
 	hook_function(MV_GETTER, mv_getter, &mv_go);
 	hook_function(MV_TICK, mv_tick, &mv_to);
+#if defined(LR_PB)
+	{
+		const u32 *er = (const u32 *)(u64)PB_READ;
+
+		__asm__ volatile("" : "+r"(er));
+		for (k = 0; k < 5; k++)
+			if (er[k] != pb_head[k])
+				return 0;	/* not the code this was written for: no DS4 PS button */
+	}
+	{
+		const u32 *ec = (const u32 *)(u64)PB_CONN;
+
+		__asm__ volatile("" : "+r"(ec));
+		for (k = 0; k < 5; k++)
+			if (ec[k] != pc_head[k])
+				return 0;
+	}
+	hook_function(PB_READ, pb_read, &pb_o);
+	hook_function(PB_CONN, pb_conn, &pc_o);
+#if defined(LR_PB_DIAG)
+	{
+		const u32 *ep = (const u32 *)(u64)PD_SETPAGE;
+
+		__asm__ volatile("" : "+r"(ep));
+		for (k = 0; k < 5; k++)
+			if (ep[k] != pd_head[k])
+				return 0;
+	}
+	hook_function(PD_SETPAGE, pd_page, &pd_o);
+	lr_log("pb diag: hooks in\n");
+	pd_dirty = 1;
+#endif
+#endif
 #endif
 	return 0;
 }
 #endif
 
+#if defined(LR_REL)
+/* Find only PRISMGA1, which the copier needs to locate the live IOP ring. */
+static void ga_scan(u32 polls)
+{
+	u64 now = lr_tb();
+	u64 a, end;
+
+	if (ga_scan_pos >= HS_IOP_SZ)
+	{
+		if (now - ga_scan_tb < 5000ULL * LR_TB_PER_MS)
+			return;
+		ga_scan_pos = 0;
+	}
+	if ((polls & 63) && now - ga_scan_tb < 500ULL * LR_TB_PER_MS)
+		return;
+	end = ga_scan_pos + HS_STEP;
+	a = HS_IOP + (ga_scan_pos ? ga_scan_pos : 0x1000);
+	for (; a < HS_IOP + end && a < HS_IOP + HS_IOP_SZ - 0x60; a += 4)
+		if (ga_magic(a))
+			ws_add(ga_c, &ga_cn, a);
+#if defined(LR_PB)
+		else if (pb_magic(a) && ws_add(pb_c, &pb_cn, a))
+			pb_new(pb_cn - 1);
+#endif
+	ga_scan_pos = end;
+	ga_scan_tb = lr_tb();
+}
+#else
 static void hs_watch(u32 polls)
 {
 	u32 v[HS_NW], best = 0, sum;
@@ -1091,13 +1971,41 @@ static void hs_watch(u32 polls)
 	for (i = 0; i < HS_NW; i++)
 		hs_prev[i] = v[i];
 }
+#endif /* LR_REL */
 #endif
 
 /* From lr_poll, once per disc command. */
 void lr_usbcen_poll(u32 polls)
 {
-#if defined(PS2GXEMU)
+#if defined(LR_REL)
+	ga_scan(polls);
+#if defined(LR_PB_DIAG)
+	if (pd_dirty && !(polls & 7))
+	{
+		pd_dirty = 0;
+		lr_log_flush();
+	}
+#endif
+#elif defined(PS2GXEMU) && !defined(LR_DIAG_SLIM)
 	hs_watch(polls);	/* independent of the census's own state: it reads only IOP RAM */
+#endif
+#if defined(LR_HUBFIX)
+	/* the hub fix (lr_hubfix.h): only behind the census's own sig check (an emulator build it was not read from: off) */
+	if (cen_state == 0 && polls >= 64)
+		cen_state = cen_sig() ? 1 : 2;
+#if defined(LR_GXA1)
+	a1_polls = polls;
+#endif
+#if defined(LR_GXA2)
+	if (cen_state == 1)
+		a2_poll(CEN_R, polls);
+#endif
+#if defined(LR_GXHOLD)
+	if (cen_state == 1 && polls > 512)
+		a2_armed = 1;	/* OPL's own start is over: hold the launch's re-attach (a2_pass) */
+#endif
+	if (cen_state == 1)
+		hubfix_poll();
 #endif
 #if defined(LR_HS_ONLY)
 	return;

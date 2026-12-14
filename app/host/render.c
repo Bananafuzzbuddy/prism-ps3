@@ -560,6 +560,51 @@ int main(int argc, char **argv)
 	}
 	shot("mc", 900);
 #ifndef RENDER_PS3
+	if (getenv("PRISM_NET_SHOT"))
+	{
+		/* 12-08: the network settings sheets. The FIRST card given must hold BWNETCNF and be a COPY: the last
+		 * step writes to it (render.sh <art> <dir> <copy of a card>) */
+		static char bak[300];
+		int k;
+
+		snprintf(bak, sizeof bak, "%s/bak", outdir);
+		vmc_bak_dir = bak;
+		ui_pad(PAD_START, 0);
+		ui_pad(PAD_UP, 0);			/* Cancel -> Network settings */
+		shot("net_card_menu", 1000);
+		ui_pad(PAD_CROSS, 0);
+		shot("net_list", 1010);
+		ui_pad(PAD_CROSS, 0);			/* the first setting */
+		shot("net_edit", 1020);
+		for (k = 0; k < 5; k++)
+			ui_pad(PAD_DOWN, 0);		/* fixed: Name Address IP Netmask Router DNS */
+		ui_pad(PAD_RIGHT, 0);			/* the next DNS preset */
+		shot("net_edit_dns", 1030);
+		ui_pad(PAD_UP, 0);
+		ui_pad(PAD_CROSS, 0);			/* Router: the number entry */
+		ui_pad(PAD_RIGHT, 0);
+		ui_pad(PAD_RIGHT, 0);
+		ui_pad(PAD_UP, 0);
+		shot("net_ip", 1040);
+		ui_pad(PAD_CIRCLE, 0);
+		ui_pad(PAD_CIRCLE, 0);			/* back to the list */
+		ui_pad(PAD_DOWN, 0);
+		ui_pad(PAD_DOWN, 0);			/* Add a setting */
+		ui_pad(PAD_CROSS, 0);
+		shot("net_added", 1050);
+		ui_pad(PAD_UP, 0);
+		ui_pad(PAD_UP, 0);
+		ui_pad(PAD_UP, 0);			/* Done -> Delete -> Make it the first */
+		shot("net_added_top", 1055);
+		ui_pad(PAD_CROSS, 0);
+		shot("net_list_dirty", 1060);		/* the new one first */
+		for (k = 0; k < 4; k++)
+			ui_pad(PAD_DOWN, 0);		/* three settings, Add, Write */
+		ui_pad(PAD_CROSS, 0);
+		shot("net_written", 1070);
+		return 0;
+	}
+	if (getenv("MC_BENCH"))
 	if (getenv("MC_BENCH"))
 	{
 		/* v0.27: time the Memory Card screen alone (its turning 3D save icons) */

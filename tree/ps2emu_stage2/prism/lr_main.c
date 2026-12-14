@@ -4,6 +4,15 @@
 #include "lr.h"
 
 #define LATE_POLL	3000	/* ATAPI commands after which the "late" full snapshot is taken */
+#if defined(LR_DIAG_SLIM) || defined(LR_NOSNAP)
+/* 12-11: LR_NOSNAP (BT5) stubs the same calls */
+/* 12-09: the E01 census + hub-fix diagnostic leaves out the register snapshots, the emulator's EHCI ring dump and the
+ * port-change lines to fit the 64 KB window (lr_probe.c has no bodies for them under LR_DIAG_SLIM) */
+#define lr_snapshot(tag)	((void)0)
+#define lr_hc_probe(tag)	((void)0)
+#define lr_port_sig()		0
+#define lr_port_line(tag)	((void)0)
+#endif
 
 #if PRISM_LR == 1
 #include <ps2emu/io.h>

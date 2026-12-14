@@ -24,8 +24,14 @@ TP="$HERE/../third_party"
 # v0.60: -DLR_APP adds lr_fs.c's lr_fs_run (the open file's sector runs) to the app's copy only
 # v0.67: -DUI_RSX = the RSX draws the screens (src/gfx.c, the gx_ half of src/ui.c); the CPU drawing stays in as the fallback
 CFLAGS=(-O2 -Wall -mcpu=cell -mhard-float -fmodulo-sched -ffunction-sections -fdata-sections -DPRISM_LR=5 -DPS2GXEMU -DLR_APP -DUI_RSX
- "-I$PSL1GHT/ppu/include" "-I$HERE/src" "-I$HERE/src/stub" "-I$TREE" "-I$TP/BearSSL/inc" "-I$TP/bearssl_ppu")
-for f in "$HERE"/src/*.c "$TREE/lr_fs.c"; do
+ "-I$PSL1GHT/ppu/include" "-I$HERE/src" "-I$HERE/src/stub" "-I$TREE" "-I$TP/BearSSL/inc" "-I$TP/bearssl_ppu"
+ "-I$HERE/../netemu/selfkit_cr" "-I$TP/zlib")
+# 0.93 (12-10): OPL_HW_M17=1 = the second package: the A01 gets the M17 carrier too (src/opl_core.c HW_ISO_*), version "0.93 M17-both"
+OPL_HW_M17="${OPL_HW_M17:-0}"
+if [ "$OPL_HW_M17" = 1 ]; then CFLAGS+=(-DOPL_HW_CARRIER_M17=1); fi
+# 12-05: option A's SELF library (the clean-room GPL-3.0 selfkit_cr; never lr/netemu/selfkit) and zlib for src/sk_crypto.c
+for f in "$HERE"/src/*.c "$TREE/lr_fs.c" "$HERE/../netemu/selfkit_cr/selfkit.c" \
+         "$TP"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c; do
     ppu-gcc "${CFLAGS[@]}" -c "$f" -o "$B/$(basename "${f%.c}").o"
 done
 # v0.67: the two RSX programs (src/shaders), compiled by cgcomp and linked in as data the way PSL1GHT's
@@ -92,15 +98,26 @@ cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
 # 0.90 (12-04): PADEMU (EXPERIMENTAL) carrier, lr/opl/carrier/out/release_090 (SHIPSET_090.md, a session); the helpers unchanged =
 # 0.87 pins (lr_opl_4n_g5 37af2057, lr_opl_4_hw dd6e20b1). The carrier is checked below by sha256 against OPL_ISO_SHA, the ship
 # set's SHA256SUMS, and src/opl_core.h (OPL_ISO_SHA / OPL_ISO_SIZE), as for release_087.
-OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_090}"
-OPL_ISO_SHA="c9e3bcd36e46f5aa94bc177affcf38a0cf0576ad71d892f097b27c6c390c9dfe"
-for k in "g5:gx:4n" "hw:hw:4"; do
+# 0.93 (Bananafuzzbuddy 12-10): the carrier BY CONSOLE FAMILY, release_093 (SHIPSET_093.md). E01 (gx): helper lr_opl_m17pb_g5 f284b3b0 (gated
+# lr/out/lr_opl_m17pb_g5.tested) + carrier "Prism OPL.iso" = M17 d1384256 -> setup/opl.iso. A01 (hw): helper lr_opl_5hf_hw d0b3941d
+# (lr/out/lr_opl_5hf_hw.tested) + carrier "Prism OPL A01.iso" = build A (m15b) 2069cf65 -> setup/opl_hw.iso. OPL_HW_M17=1: the A01
+# takes the M17 carrier (setup/opl.iso; opl_hw.iso is not packaged). Every carrier is checked THREE ways as before: sha256 against
+# the pin here, the ship set's SHA256SUMS, and src/opl_core.h (sha256 and size). Superseded: 0.87's lr_opl_4n_g5 (37af2057) and
+# lr_opl_4_hw (dd6e20b1) and everything refused since 0.87 (opl3c, opl3e, opl3f), and the 0.90 carrier c9e3bcd3.
+# 0.95 (Bananafuzzbuddy 12-13): the E01's helper is the BT session's BT13+hold (lr_opl_bt13h_g5 b0c5cdbd = BT13 0dc9444c + LR_GXHOLD, the USB plug-in freeze fix: Bluetooth DS4 + the PS-button
+# menu in one; no key file = no Bluetooth at all), ship set release_095 (= release_093's carriers and A01 helper + bt13).
+# m17pb (0.93-0.94) is superseded for gx; so is the 0.95 test builds' separate BT10 slot (prism_opl_gx_bt.bin).
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_095}"
+OPL_ISO_SHA="d1384256f2b73c0b11a786a3cc575e4428eccc43da3a46065a1044f8a734242c"
+OPL_ISO_HWA_SHA="2069cf65c6c5a9561001b5bd8e2fad0049be7767cea781a2150cb4da8a0131d2"
+for k in "g5:gx:bt13h" "hw:hw:5hf"; do
     T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; V="${r#*:}"
     WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
     HAVE_O="$(sha256sum "$OPL_SHIP/lr_opl_${V}_$T.bin" | cut -c1-64)"
     [ "${#WANT_O}" = 64 ] || { echo "lr_opl_${V}_$T.tested is not 64 hex digits"; exit 1; }
     SUPERS="lr_opl_$T lr_opl_3e_$T"
-    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw"
+    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw"
+    [ "$T" = g5 ] && SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5"
     for s in $SUPERS; do
         X="$(cat "$HERE/../out/$s.tested")"
         [ "${#X}" = 64 ] || { echo "$s.tested (a superseded pin) is not 64 hex digits"; exit 1; }
@@ -112,19 +129,38 @@ for k in "g5:gx:4n" "hw:hw:4"; do
     grep -q "\"$WANT_O\"" "$HERE/src/opl_core.c" || { echo "src/opl_core.c does not pin lr_opl_${V}_$T's tested sha256"; exit 1; }
     cp "$OPL_SHIP/lr_opl_${V}_$T.bin" "$B/pkg/USRDIR/setup/prism_opl_$D.bin"
 done
-HAVE_I="$(sha256sum "$OPL_SHIP/Prism OPL.iso" | cut -c1-64)"
-if [ "$HAVE_I" != "$OPL_ISO_SHA" ]; then echo "Prism OPL.iso is not the ship set's carrier ($HAVE_I)"; exit 1; fi
-grep -q "^$HAVE_I .*Prism OPL.iso" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set's SHA256SUMS does not list Prism OPL.iso as $HAVE_I"; exit 1; }	# 0.90
-grep -q "#define OPL_ISO_SHA\s*\"$OPL_ISO_SHA\"" "$HERE/src/opl_core.h" || { echo "src/opl_core.h does not pin the carrier's sha256"; exit 1; }
-[ "$(stat -c %s "$OPL_SHIP/Prism OPL.iso")" = "$(sed -n 's/^#define OPL_ISO_SIZE\s*\([0-9]*\)ULL.*/\1/p' "$HERE/src/opl_core.h")" ] \
-    || { echo "src/opl_core.h OPL_ISO_SIZE is not the carrier's size"; exit 1; }
+# a carrier: <file in the ship set> <pin here> <macro prefix in src/opl_core.h: OPL_ISO or OPL_ISO_HWA>
+check_iso() {
+    local F="$1" PIN="$2" M="$3" H
+    H="$(sha256sum "$OPL_SHIP/$F" | cut -c1-64)"
+    if [ "$H" != "$PIN" ]; then echo "$F is not the ship set's carrier ($H)"; exit 1; fi
+    grep -q "^$H .*$F\$" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set's SHA256SUMS does not list $F as $H"; exit 1; }
+    grep -q "#define ${M}_SHA\s*\"$PIN\"" "$HERE/src/opl_core.h" || { echo "src/opl_core.h does not pin $F's sha256"; exit 1; }
+    [ "$(stat -c %s "$OPL_SHIP/$F")" = "$(sed -n "s/^#define ${M}_SIZE\s*\([0-9]*\)ULL.*/\1/p" "$HERE/src/opl_core.h")" ] \
+        || { echo "src/opl_core.h ${M}_SIZE is not $F's size"; exit 1; }
+}
+check_iso "Prism OPL.iso" "$OPL_ISO_SHA" OPL_ISO
 cp "$OPL_SHIP/Prism OPL.iso" "$B/pkg/USRDIR/setup/opl.iso"
+if [ "$OPL_HW_M17" = 1 ]; then
+    echo "OPL_HW_M17=1: the A01 uses the M17 carrier (setup/opl.iso); no opl_hw.iso"
+else
+    check_iso "Prism OPL A01.iso" "$OPL_ISO_HWA_SHA" OPL_ISO_HWA
+    cp "$OPL_SHIP/Prism OPL A01.iso" "$B/pkg/USRDIR/setup/opl_hw.iso"
+fi
 # v0.55: the two webMAN shortcut templates (setup.c wm_shortcuts_add) = bench/lr_title.py build_template
 python3 "$HERE/../app_a01/tools/mk_templates.py" "$B/pkg/USRDIR/setup"
 for t in tpl_dvd.iso tpl_cd.iso; do
     [ "$(dd if="$B/pkg/USRDIR/setup/$t" bs=1 skip=$((0x7800)) count=8 2>/dev/null)" = "PRISMLR1" ] || { echo "template $t has no marker"; exit 1; }
 done
 cp "$HERE/setup/carrier.iso" "$HERE/setup/carrier.png" "$HERE/setup/tinytees.iso" "$B/pkg/USRDIR/setup/"
+# 12-12: vmcreg.sprx puts the cards the app makes on the XMB's list (src/vmcxmb.c loads it through webMAN). Only the
+# PC-gated build (lr/vshplug gate_vmcreg.sh; 0f08c049 passed on the E01 12-12 23:24; a26ed22e = request read after the XMB
+# wait, passed on the E01 12-12/13; 85e942e8 (12-13) = also waits up to 2 min for the XMB's media database after Prism
+# quits, and reads the request only once it is open: 0.94's step 6 on the slim found it not up yet). Never the boot list.
+VMCREG="$HERE/../vshplug/build/vmcreg/vmcreg_gated.sprx"
+VMCREG_SHA="85e942e8c57be124eb0b6d49da930bf913d88c19d8c72744e61e0181d4c5d36a"
+[ "$(sha256sum "$VMCREG" | cut -d' ' -f1)" = "$VMCREG_SHA" ] || { echo "vmcreg.sprx is not the gated build $VMCREG_SHA"; exit 1; }
+cp "$VMCREG" "$B/pkg/USRDIR/vmcreg.sprx"
 # 0.90 (Bananafuzzbuddy 12-04: "i don't want to convert anyone's netemu's into mine"): NO NE netemu and no patches file in the package
 # unless NE_SHIP=1 (a later release may turn it back on). The pins below are checked only then; the app offers Install /
 # Update only when it finds the SELF in USRDIR/setup (ne_gate.c ne_row), and still offers Remove to a console that has one.
@@ -141,6 +177,23 @@ if [ "$NE_SHIP" = 1 ]; then
     cp "$NE_REL" "$B/pkg/USRDIR/setup/ps2_netemu_ne.self"
     cp "$HERE/../netemu/cheats/prism_ne.cht" "$B/pkg/USRDIR/setup/prism_ne.cht"
 fi
+# 12-05 option A (src/ne_own.c): NE_OWN=1 ships the .nepatch (our bytes only, base e92af025 -> target db787370) and the
+# patches file; Prism patches the console's own netemu with the user's keys from a USB stick. Never a SELF, never a key.
+NE_OWN="${NE_OWN:-0}"
+if [ "$NE_OWN" = 1 ]; then
+    [ "$NE_SHIP" = 1 ] && { echo "NE_OWN and NE_SHIP together: refused"; exit 1; }
+    # 0.91 (Bananafuzzbuddy 12-08): ne20c release, target ELF 38fcf3aa (was ne19rel df7ed10d -> db787370). Made by
+    # lr/netemu/tools/mk_nepatch.py, which reproduces ne19rel.nepatch byte for byte.
+    # 0.94 (12-13): ne50 release, base e92af025 -> target ELF a34bdfb7 (netemu: 130/130 on that ELF). Full sha256 pinned.
+    # 0.95 (12-13): ne56rel = ne50 + no start beep + the clean-room rewrite of the Cobra-derived parts + the bench log IP
+    # default 192.168.0.2; base e92af025 -> target ELF 49a06da8 (netemu: 131/131). An ne50 slim's record names a34bdfb7, so it sees Update (own_stale).
+    NP="$HERE/../netemu_rel/out_ne56rel/ne56rel.nepatch"
+    NP_SHA=a7c4bc8194318108184a9baffe4adec4a9a1828c43e4a5695588ad30a63d12f2
+    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne56rel.nepatch is not the built one ($NP_SHA)"; exit 1; }
+    cp "$NP" "$B/pkg/USRDIR/setup/ne56rel.nepatch"
+    cp "$HERE/../netemu/cheats/prism_ne.cht" "$B/pkg/USRDIR/setup/prism_ne.cht"
+fi
+if find "$B/pkg" -iname '*.self' -path '*netemu*' -o -iname 'keys' -o -iname 'ldr_curves' | grep -q . && [ "$NE_SHIP" != 1 ]; then echo "a netemu SELF or a key file is in the package: refused"; exit 1; fi
 # 12-04: Prism's face over the XMB (lr/vshplug mod39; src/xmb_face.c installs it from SETTINGS, Off by default): the module
 # and its font atlas, each the build its lr/out/*.tested names (mod39: the PC gate, vshplug console_logs/2026-12-04_mod39_gate_2.txt,
 # seen on the E01 12-04) AND the one src/xmb_pins.h pins, sha256 and size (the app checks the pins again before it copies them).
@@ -182,7 +235,7 @@ PYEOF
 cp "$HERE/setup/tinytees_cover.png" "$HERE/setup/tinytees_cover.rgba" "$B/pkg/USRDIR/setup/"
 if find "$B/pkg" -iname '*_COV.JPG' -o -ipath '*covers*' -iname '*.jpg' | grep -q .; then echo "a cover image is in the package: refused"; exit 1; fi
 # 0.90: with NE_SHIP off, no netemu SELF and no patches file may be in the package, whatever put them there
-if [ "$NE_SHIP" != 1 ] && find "$B/pkg" -iname '*netemu*' -o -iname '*.cht' | grep -q .; then echo "NE_SHIP is off and a netemu / .cht file is in the package: refused"; exit 1; fi
+if [ "$NE_SHIP" != 1 ] && [ "$NE_OWN" != 1 ] && find "$B/pkg" -iname '*netemu*' -o -iname '*.cht' | grep -q .; then echo "NE_SHIP is off and a netemu / .cht file is in the package: refused"; exit 1; fi
 # v0.43: game titles by title ID, for discs and copies without a cover entry (src/titles.c)
 python3 "$HERE/tools/mk_titles.py" "$HERE/db" "$B/pkg/USRDIR/titles.txt"
 sfo --title "$TITLE" --appid "$APPID" -f "$PS3DEV/bin/sfo.xml" "$B/pkg/PARAM.SFO"

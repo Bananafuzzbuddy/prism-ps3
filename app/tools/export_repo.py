@@ -56,6 +56,9 @@ count = 0
 APP_SRC_FROM = os.environ.get("APP_SRC_FROM", "")
 APP_SRC_FILES = [f for f in os.environ.get("APP_SRC_FILES", "").split(",") if f]
 PRISM_TREE_FROM = os.environ.get("PRISM_TREE_FROM", "")
+#   GXEMU_MAKEFILE_FROM=<file under lr>        0.95: tree/ps2emu_stage2/gxemu/Makefile from that frozen copy (BT13's, with
+#                                              the LR_BT / LR_BT_LEAN blocks lr/tree's lacks; release_095/tree_gxemu/Makefile)
+GXEMU_MAKEFILE_FROM = os.environ.get("GXEMU_MAKEFILE_FROM", "")
 # the app
 count += copy_tree("app/src")
 for _f in APP_SRC_FILES:
@@ -110,7 +113,13 @@ for d in ("tree/debug", "tree/lv1", "tree/lv2", "tree/ps2emu", "tree/ps2emu_stag
             sys.exit("PRISM_TREE_FROM %s is not a folder" % _src)
         count += copy_tree(d)	# the live folder first, then every frozen file over it (a frozen copy may hold changed files only)
         _extra = sorted(set(f for f in os.listdir(os.path.join(repo, d)) if want_source(f)) - set(os.listdir(_src)))
-        if _extra:
+        if _extra and os.environ.get("PRISM_TREE_EXACT") == "1":
+            # 0.95: the frozen copy is the WHOLE folder (BT13's tree_prism: 16 files; lr/tree's later lr_mtap.c is not
+            # in the build that ships), so the published folder is exactly it
+            for _f in _extra:
+                os.remove(os.path.join(repo, d, _f))
+            print("%s: left out (not in the frozen copy, PRISM_TREE_EXACT=1): %s" % (d, ", ".join(_extra)))
+        elif _extra:
             print("%s: in the live folder but not in the frozen copy (check they are not new work): %s" % (d, ", ".join(_extra)))
         for _f in sorted(os.listdir(_src)):
             if os.path.isfile(os.path.join(_src, _f)) and want_source(_f):
@@ -120,8 +129,14 @@ for d in ("tree/debug", "tree/lv1", "tree/lv2", "tree/ps2emu", "tree/ps2emu_stag
         print("%s from the frozen copy %s" % (d, PRISM_TREE_FROM))
         continue
     count += copy_tree(d)
+if GXEMU_MAKEFILE_FROM:
+    if not os.path.isfile(os.path.join(lr, GXEMU_MAKEFILE_FROM)):
+        sys.exit("GXEMU_MAKEFILE_FROM %s is not a file" % GXEMU_MAKEFILE_FROM)
+    copy_file(GXEMU_MAKEFILE_FROM, "tree/ps2emu_stage2/gxemu/Makefile")
+    print("tree/ps2emu_stage2/gxemu/Makefile from the frozen copy %s" % GXEMU_MAKEFILE_FROM)
 # 0.86.1: and build_hw.sh, the CECHA / CECHB helper's build (out/lr_hw5c.bin): missing from 0.82 to 0.86
-for f in ("build.sh", "build_hw.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5c.bin", "out/lr_hw5c.tested"):
+for f in ("build.sh", "build_hw.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5c.bin", "out/lr_hw5c.tested",
+          "out/lr_opl_bt13h_g5.bin", "out/lr_opl_bt13h_g5.tested"):	# 0.95: the CECHC / CECHE OPL helper (BT13+hold)
     copy_file(f)
     count += 1
 # 0.86: OPL for Prism (lr/opl, AFL-3.0: OPL's licence; the helper in tree/ stays GPL-3.0, shipped side by side). ONLY
@@ -140,27 +155,31 @@ OPL_PUBLIC = ("opl/README.md", "opl/LICENSE_OPL_AFL-3.0.txt",
               # its build includes this file, and AFL-3.0 asks for the whole source)
               "opl/prism_bd_ig/Makefile", "opl/prism_bd_ig/imports.lst", "opl/prism_bd_ig/irx_imports.h",
               "opl/build_opl_prism.sh", "opl/carrier/mk_prism_opl_iso.py")
-OPL_DIFF_FROM = "opl/carrier/out/release_090/opl_prism.diff"	# 0.87: the G12 ship set (SHIPSET_087.md section 8); 0.90: the PADEMU carrier's (SHIPSET_090.md)
-OPL_DIFF_TO = "opl/opl_patch/opl_prism.diff"
+# 0.95 (12-13): the carrier 0.95 ships is release_095's M17, for both console families. Their OPL source (AFL-3.0): each fork diff with the script that built it, the build scripts and the usbd
+# hub-port diff, all from the ship set's FROZEN copies, each checked against its SHA256SUMS. The embedded usbd .irx
+# binaries and the .iso images stay out (built from the above).
+OPL_SET = "opl/carrier/out/release_095"
+# Bananafuzzbuddy 12-13: 0.95 is the M17-both package (both families get M17), so only M17's source is published
+OPL_SET_FILES = ("opl_prism_m17.diff", "apply_prism_m17.py", "build_var_m17.sh", "usbd_H_hubport_intdis.diff")
 for f in OPL_PUBLIC:
     copy_file(f)
     count += 1
 _sums = {}
-for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_090", "SHA256SUMS")):
+for _ln in open(os.path.join(lr, OPL_SET, "SHA256SUMS")):
     if _ln.strip():
         _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
 import hashlib	# noqa: E402
-if hashlib.sha256(open(os.path.join(lr, OPL_DIFF_FROM), "rb").read()).hexdigest() != _sums.get("opl_prism.diff"):
-    sys.exit("the ship set's opl_prism.diff is not the one its SHA256SUMS names")
-copy_file(OPL_DIFF_FROM, OPL_DIFF_TO)
-count += 1
-OPL_PATCHER_FROM = "opl/carrier/out/release_090/apply_prism.py"
-OPL_PATCHER_TO = "opl/opl_patch/apply_prism.py"
-if hashlib.sha256(open(os.path.join(lr, OPL_PATCHER_FROM), "rb").read()).hexdigest() != _sums.get("apply_prism.py"):
-    sys.exit("the ship set's apply_prism.py is not the one its SHA256SUMS names")
-copy_file(OPL_PATCHER_FROM, OPL_PATCHER_TO)
-count += 1
-OPL_ALLOWED = set(OPL_PUBLIC) | {OPL_DIFF_TO, OPL_PATCHER_TO}
+_opl_to = []
+for _f in OPL_SET_FILES:
+    if hashlib.sha256(open(os.path.join(lr, OPL_SET, _f), "rb").read()).hexdigest() != _sums.get(_f):
+        sys.exit("the ship set's %s is not the one its SHA256SUMS names" % _f)
+    # (12-13: published under the names build_opl_prism.sh, opl/README.md and NOTICE.md use: apply_prism_m17.py IS the
+    # script that built M17 (SHIPSET_093.md) and build_opl_prism.sh runs opl_patch/apply_prism.py; the diff likewise)
+    _to = {"apply_prism_m17.py": "apply_prism.py", "opl_prism_m17.diff": "opl_prism.diff"}.get(_f, _f)
+    copy_file(OPL_SET + "/" + _f, "opl/opl_patch/" + _to)
+    _opl_to.append("opl/opl_patch/" + _to)
+    count += 1
+OPL_ALLOWED = set(OPL_PUBLIC) | set(_opl_to)
 # 0.90 (12-04): Prism's XMB face (lr/vshplug mod39; SETTINGS installs its .sprx, which the package carries): the SOURCE that
 # builds it, and nothing else of lr/vshplug. Never vsh.elf or any other Sony file, ref_private/, console_logs/, tests/, the
 # run stand-in (emu_run.py, and face/face_replay.*, which replays the face for it), captures, or sign_roundtrip.py (it reads
@@ -169,6 +188,9 @@ OPL_ALLOWED = set(OPL_PUBLIC) | {OPL_DIFF_TO, OPL_PATCHER_TO}
 VSH_SRC = ["build.sh", "stubgen.py", "prxgen.py", "prxlib.py", "prxcheck.py", "relink_check.py", "stubcheck.py", "tools/font_split.py",
            "src/mod39.c", "src/mod39.cflags", "src/mod39.imports", "src/mod39.ld", "src/prxcrt.S", "src/halo.S", "src/prx.ld",
            "src/plugin.h", "src/screen.h", "src/plug_util.h", "src/prx_rt.h", "src/calldesc.h"]
+# 0.94/0.95: the memory-card module (USRDIR/vmcreg.sprx: cards Prism makes show up in the XMB's Memory Card Utility). Built
+# like mod39: build.sh vmcreg src/vmcreg.c src/halo.S + stubgen of src/vmcreg.imports, then prxgen; signing is scetool's.
+VSH_SRC += ["src/vmcreg.c", "src/vmcreg.imports"]
 VSH_FACE_LEFT_OUT = ("face_replay.c", "face_replay.sh")	# the stand-in's replay of the face
 VSH_SRC += ["face/" + _f for _f in sorted(os.listdir(os.path.join(lr, "vshplug", "face")))
             if os.path.isfile(os.path.join(lr, "vshplug", "face", _f)) and want_source(_f) and _f not in VSH_FACE_LEFT_OUT]
@@ -213,6 +235,33 @@ def is_data(rel):
     """the title lists and the licence text: other people's words, left exactly as they are"""
     return rel.startswith("app/db/") and rel.endswith(".csv") or rel == "LICENSE"
 
+
+# 0.95 (12-13): the PS2 netemu patch's source, on the netemu session's list ONLY (lr/netemu_rel/PUBLISH_LIST.md, ne56rel):
+# netemu_rel/src -> ne/src, its build and the two patch tools -> ne/, the clean-room specs -> ne/cleanroom, the release
+# .nepatch (our bytes only, no Sony bytes) -> ne/, and the clean-room SELF library selfkit_cr -> selfkit/ (NOT its docs/).
+# Never: out*/, regress_*, cheats, tools/apply_*.py and the other dev tools, pc_kit, ref_jupiter, lr/netemu/src (Cobra-derived).
+NE_PUBLIC = []
+for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel/src"))):
+    if _f.endswith((".c", ".h", ".S", ".ld")):
+        NE_PUBLIC.append(("netemu_rel/src/" + _f, "ne/src/" + _f))
+NE_PUBLIC += [("netemu_rel/build_ne.sh", "ne/build_ne.sh"), ("netemu_rel/tools/ne_patch.py", "ne/tools/ne_patch.py"),
+              ("netemu_rel/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
+              ("netemu_rel/out_ne56rel/ne56rel.nepatch", "ne/ne56rel.nepatch")]
+for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel/cleanroom"))):
+    if _f in ("NET_SPEC.md", "ENTRY_SPEC.md", "PROVENANCE.md") or (_f.startswith("carry_") and _f.endswith(".c")):
+        NE_PUBLIC.append(("netemu_rel/cleanroom/" + _f, "ne/cleanroom/" + _f))
+NE_PUBLIC += [("netemu/selfkit_cr/" + _f, "selfkit/" + _f) for _f in
+              ("selfkit.c", "selfkit.h", "README.md", "SPEC.md", "PROVENANCE.md", "test/selftest.c")]
+NE_PUBLIC += [("netemu/selfkit_cr/probe/" + _f, "selfkit/probe/" + _f)
+              for _f in sorted(os.listdir(os.path.join(lr, "netemu/selfkit_cr/probe"))) if _f.endswith(".py")]
+import hashlib as _hl	# noqa: E402
+if _hl.sha256(open(os.path.join(lr, "netemu_rel/out_ne56rel/ne56rel.nepatch"), "rb").read()).hexdigest() != \
+        "a7c4bc8194318108184a9baffe4adec4a9a1828c43e4a5695588ad30a63d12f2":
+    sys.exit("ne56rel.nepatch is not the release one")
+for _a, _b in NE_PUBLIC:
+    copy_file(_a, _b)
+    count += 1
+NE_ALLOWED = set(_b for _a, _b in NE_PUBLIC)
 
 swapped = 0
 for root, dirs, files in os.walk(repo):
@@ -294,6 +343,8 @@ for root, dirs, files in os.walk(repo):
         if "netemu" in rel or ("hwemu" in rel and not rel.startswith("tree/ps2emu_stage2/hwemu/")):
             bad.append((rel, "from a folder that is left out"))
         # 0.86: OPL for Prism: its public list only (above). What the ship set keeps private, named once more
+        if rel.startswith(("ne/", "selfkit/")) and rel not in NE_ALLOWED:
+            bad.append((rel, "a netemu file that is not on the netemu session's publish list"))
         if rel.startswith("opl/") and rel not in OPL_ALLOWED:
             bad.append((rel, "an OPL for Prism file that is not on the ship set's public list"))
         if rel.startswith("opl/") and (low in ("design.md", "draft_prism_notice.py") or "/bench/" in "/" + rel or "bench_switch" in rel
@@ -343,7 +394,9 @@ for root, dirs, files in os.walk(repo):
                 if LAN[0].encode() in t or LAN[1].encode() in t.upper():
                     bad.append((rel, "still holds the home network address"))
             # a console's own identifiers: 32 hex digits after the word, or a hardware address
-            if re.search(rb"(IDPS|PSID).{0,24}[0-9A-Fa-f]{32}", t) or re.search(rb"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", t):
+            if re.search(rb"(IDPS|PSID).{0,24}[0-9A-Fa-f]{32}", t) or any(_m.group(0).lower() not in (b"ff:ff:ff:ff:ff:ff", b"00:00:00:00:00:00")
+                                                                                for _m in re.finditer(rb"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", t)):
+                # (0.95: the Ethernet broadcast and all-zero addresses are not a console's: ne/cleanroom/NET_SPEC.md names ff:..:ff)
                 bad.append((rel, "contains a console identifier or a hardware address"))
 print("%d files copied to %s" % (count, repo))
 if bad:

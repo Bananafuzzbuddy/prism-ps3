@@ -27,6 +27,10 @@
 #include <ps2emu/io.h>
 #include <ps2emu/symbols.h>
 #include "lr.h"
+#if defined(LR_BT) && (LR_BT >= 11 || defined(BT_LEAN)) && !defined(LR_GSM)
+/* 12-13 BT12: the command-sector buffer on the emulator's heap (lr_card_init, before OPL is on), out of the 64 KB window */
+static u8 *one;
+#endif
 
 #if !defined(LR_OPL)
 #error "lr_opl.c is the OPL helper's card layer: build it with LR_OPL=1"
@@ -307,6 +311,15 @@ void lr_card_init(void)
 	lr_log_flush();
 	if (!cfg.valid || !cfg.opl)
 		return;
+#if defined(LR_BT) && (LR_BT >= 11 || defined(BT_LEAN)) && !defined(LR_GSM)
+	one = malloc(2048);
+	if (!one)
+	{
+		lr_log("opl: no heap for the command sector, OPL off\n");
+		lr_log_flush();
+		return;
+	}
+#endif
 
 	opl_on = 1;
 #if defined(LR_GA)
@@ -316,6 +329,14 @@ void lr_card_init(void)
 		int lr_usbcen_install(void);
 
 		lr_usbcen_install();
+	}
+#endif
+#if defined(LR_BT)
+	{
+		/* 12-10 (a session): the DS4-over-Bluetooth diagnostic BT1 (lr_bt.c) */
+		int lr_bt_install(void);
+
+		lr_bt_install();
 	}
 #endif
 #if defined(LR_GSM)
@@ -1073,7 +1094,7 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 		{
 			/* one command sector: select window k (or set tuning x), answer the header. Not on
 			 * the stack: this runs on the emulator's thread, whose stack size is not ours to know. */
-#if !defined(LR_GSM)
+#if !defined(LR_GSM) && !(defined(LR_BT) && (LR_BT >= 11 || defined(BT_LEAN)))
 			static u8 one[2048];
 #endif
 			u32 at = (u32)(off & 2047);

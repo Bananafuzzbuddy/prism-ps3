@@ -44,6 +44,9 @@
 #define XMB_SRC_FONT		"/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_xmb_font.bin"
 #define XMB_VSH			"/dev_flash/vsh/module/vsh.self"
 #define XMB_WM_PLUGIN		"/dev_hdd0/plugins/webftp_server.sprx"
+#define XMB_NO_AUTO             "/dev_hdd0/game/PRSM00001/USRDIR/xmb_no_auto.txt"
+#define XMB_NO_COMBO            "/dev_hdd0/game/PRSM00001/USRDIR/xmb_no_combo.txt"
+#define XMB_MISSING             1       /* size: path does not exist; other errors are negative */
 #define XMB_DEFAULT_DONE	"/dev_hdd0/game/PRSM00001/USRDIR/xmb_face_default_done.txt"
 #define XMB_LOG			"/dev_hdd0/tmp/prism_xmb_face.log"
 #define XMB_BEGIN		"# PRISM-XMB begin"
@@ -104,6 +107,10 @@ int xmb_gate(const xmb_ops_t *o);
 const char *xmb_gate_why(int gate);	/* one line; "" for XG_OK */
 int xmb_state(const xmb_ops_t *o);	/* 0 off, 1 on, 2 stopped (on, but the marker of a start that hung is there) */
 int xmb_on(const xmb_ops_t *o, int gate, int confirmed, char *msg, int n);
+int xmb_auto_on(const xmb_ops_t *o);
+int xmb_combo_on(const xmb_ops_t *o);
+int xmb_auto_toggle(const xmb_ops_t *o);
+int xmb_combo_toggle(const xmb_ops_t *o);
 int xmb_off(const xmb_ops_t *o, char *msg, int n);
 void xmb_recover(const xmb_ops_t *o);
 void xmb_visit(const xmb_ops_t *o, xmb_view_t *v);
@@ -118,6 +125,9 @@ long xmb_text_cut(const unsigned char *in, long n, unsigned char *out, long max,
 
 /* the console side (xmb_face_ps3.c), for settings.c and main.c */
 void xmb_face_visit(void);
+int xmb_face_auto_on(void);
+int xmb_face_combo_on(void);
+int xmb_face_setting_toggle(int combo);
 int xmb_face_on(void);
 int xmb_face_stopped(void);
 int xmb_face_confirm(char *msg, int n);

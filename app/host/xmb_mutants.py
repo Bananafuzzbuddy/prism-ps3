@@ -60,15 +60,33 @@ MUTANTS = [
      "\thad_old = o->read(XMB_SCRIPT, &old, &on) == 0;\n\tif (0)", "an unreadable autoexec.bat taken as missing (replaced by our block)"),
     ("X22", "xmb_face.c", "\tif (had_old)\n\t\to->unlink(XMB_SCRIPT_OLD);\n\treturn 0;", "\treturn 0;",
      "the old autoexec.bat left aside after a swap"),
+    # 12-08 (Bananafuzzbuddy): the two face settings, a flag file each (present = off)
+    ("F1", "xmb_face.c", "\treturn r == XMB_MISSING ? 1 : r == 0 ? 0 : -1;", "\treturn r == XMB_MISSING ? 1 : 0;",
+     "a failed stat read as a setting (off)"),
+    ("F2", "xmb_face.c", "int xmb_combo_on(const xmb_ops_t *o) { return flag_on(o, XMB_NO_COMBO); }",
+     "int xmb_combo_on(const xmb_ops_t *o) { return flag_on(o, XMB_NO_AUTO); }", "L1 + R1 reads the other setting's file"),
+    ("F3", "xmb_face.c", "\treturn flag_on(o, path) == !on ? 0 : -1;", "\treturn 0;", "a toggle that did not reach the disk reported as done"),
+    ("F4", "xmb_face.c", "\tif ((on ? o->write(path, (const unsigned char *)\"\", 0) : o->unlink(path)) != 0)\n\t\treturn -1;",
+     "\to->write(path, (const unsigned char *)\"\", 0);", "a toggle can only turn a setting off"),
+    ("F5", "xmb_face.c", "\t\tif (on < 0 || o->unlink(flags[i]) != 0 || flag_on(o, flags[i]) != 1)\n\t\t\tflag_error = 1;",
+     "\t\tif (on < 0)\n\t\t\tflag_error = 1;", "Off leaves the settings' files behind"),
+    ("F6", "xmb_face.c", "\tif (!r && flag_error)\n\t\tr = -10;", "", "Off's flag failure not reported"),
 ]
 
 
 def run_tests(src):
     """-> (verdict, tail): PASS / FAIL / BROKEN from xmb_test.sh on the tree src"""
-    wsrc = "/mnt/" + src[0].lower() + src[2:].replace("\\", "/")
-    r = subprocess.run(["wsl", "-d", "PSBBN", "--", "bash", WSL_HOST + "/xmb_test.sh", wsrc], capture_output=True, text=True,
+    if os.name == "nt":
+        wsrc = "/mnt/" + src[0].lower() + src[2:].replace("\\", "/")
+        cmd = ["wsl", "-d", "PSBBN", "--", "nice", "-n", "19", "bash", WSL_HOST + "/xmb_test.sh", wsrc]
+    else:
+        cmd = ["bash", os.path.join(HERE, "xmb_test.sh"), src]
+    r = subprocess.run(cmd, capture_output=True, text=True,
                        env=dict(os.environ, MSYS_NO_PATHCONV="1"))
-    if r.returncode == 1:
+    lines = r.stdout.splitlines()
+    if not lines or lines[-1] != "xmb_test exit %d" % r.returncode:
+        return "BROKEN", (r.stdout + r.stderr)[-300:]
+    if r.returncode == 1 and any(line.startswith("FAIL ") for line in lines):
         return "FAIL", "".join(l + "\n" for l in r.stdout.splitlines() if l.startswith("FAIL"))[:300]
     if r.returncode == 0:
         return "PASS", ""
@@ -76,8 +94,11 @@ def run_tests(src):
 
 
 def tree():
-    d = tempfile.mkdtemp(prefix="xmb_mut_", dir=os.path.dirname(HERE))
-    shutil.copytree(SRC, os.path.join(d, "src"))
+    d = tempfile.mkdtemp(prefix="xmb_mut_", dir=HERE if os.name == "nt" else "/tmp")
+    dest = os.path.join(d, "src")
+    os.mkdir(dest)
+    for name in ("xmb_face.c", "xmb_face.h", "xmb_pins.h", "sha256.c", "sha256.h"):
+        shutil.copyfile(os.path.join(SRC, name), os.path.join(dest, name))
     return d
 
 

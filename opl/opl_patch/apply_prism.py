@@ -148,7 +148,7 @@ EDITS = {
         ("    LOG(\"[USBMASS_BD]:\\n\");\n    sysLoadModuleBuffer(&usbmass_bd_irx, size_usbmass_bd_irx, 0, NULL);\n",
          "    LOG(\"[USBMASS_BD]:\\n\");\n    sysLoadModuleBuffer(&usbmass_bd_irx, size_usbmass_bd_irx, 0, NULL);\n\n"
          "    // OPL for Prism: the card in Prism's reader (connects only on Prism's OPL disc with the helper ready)\n"
-         "    LOG(\"[PRISM_BD]:\\n\");\n    sysLoadModuleBuffer(&prism_bd_irx, size_prism_bd_irx, 0, NULL);\n"),
+         "    LOG(\"[PRISM_BD]:\\n\");\n    // not resident = no ready header: the OPL helper is not mapped, or the card is not ready (or not Prism's disc)\n    gPrismCardMissing = (sysLoadModuleBuffer(&prism_bd_irx, size_prism_bd_irx, 0, NULL) != 0);\n"),
         # The Prism card cannot be written: delete and rename (behind OPL's "enable write operations") do nothing
         # there, as a refused write would leave FatFs a dirty window for the rest of the session
         ("    sbDelete(&pDeviceData->bdmGames, pDeviceData->bdmPrefix, \"/\", pDeviceData->bdmGameCount, id);\n",
@@ -266,6 +266,7 @@ EDITS = {
         # again with the argument "prism-menu", which ignores the marker, so OPL's menu comes up (never a loop).
         ("// --------------------- Main --------------------\n",
          "// OPL for Prism: the game named in the disc's marker (launch= and startup=); 0 if none\n"
+         "static char prismMissingMessage[96]; // survives until the GUI is ready\n"
          "static int prismReadMarker(char *name, int nlen, char *startup, int slen)\n{\n"
          "    static u8 buf[2048] __attribute__((aligned(64)));\n"
          "    sceCdRMode mode = {0, SCECdSpinNom, SCECdSecS2048, 0};\n"
@@ -298,7 +299,7 @@ EDITS = {
          "}\n\n"
          "static void prismLaunchHeadless(const char *name, const char *startup, char *self)\n{\n"
          "    static const char *dirs[4] = {\"PS2PRISM\", \"PS2ISO\", \"DVD\", \"CD\"};\n"
-         "    static const char *exts[4] = {\".iso\", \".bin\", \".iso.0\", \".bin.0\"};\n"
+         "    static const char *exts[5] = {\".iso\", \".bin\", \".iso.0\", \".bin.0\", \".zso\"};\n"
          "    char path[256], drv[8];\n"
          "    struct stat st;\n"
          "    int i, d = 0, dir, idx = 0, found = -1, tries, seen = 0;\n"
@@ -320,7 +321,7 @@ EDITS = {
          "            seen = 1;\n"
          "            // G12 (11-30): <name>.iso in the four folders, then <name>.bin (a raw CD); split images (12-01): then\n"
          "            // part 0 of a split set, <name>.iso.0 / <name>.bin.0\n"
-         "            for (d = 0; d < 16; d++) {\n"
+         "            for (d = 0; d < 20; d++) {\n"
          "                snprintf(path, sizeof(path), \"mass%d:%s/%s%s\", i, dirs[d % 4], name, exts[d / 4]);\n"
          "                if (stat(path, &st) == 0) {\n                    found = i;\n                    break;\n                }\n"
          "            }\n"
@@ -331,21 +332,22 @@ EDITS = {
          "    if (found < 0) {\n"
          "        printf(\"OPL for Prism: %s is not on the Prism card: OPL's menu instead\\n\", name);\n"
          "        if (self) {\n"
-         "            char *args[1] = {\"prism-menu\"};\n"
-         "            LoadExecPS2(self, 1, args);\n"
+         "            char *args[3] = {\"prism-menu\", \"prism-missing\", (char *)name};\n"
+         "            LoadExecPS2(self, 3, args);\n"
          "        }\n"
+         "        snprintf(prismMissingMessage, sizeof(prismMissingMessage), \"%.63s not found on the card\", name);\n"
          "        return;\n"
          "    }\n"
          "    gAutoLaunchBDMGame = malloc(sizeof(base_game_info_t));\n"
          "    memset(gAutoLaunchBDMGame, 0, sizeof(base_game_info_t));\n"
          "    snprintf(gAutoLaunchBDMGame->name, sizeof(gAutoLaunchBDMGame->name), \"%s\", name);\n"
-         "    snprintf(gAutoLaunchBDMGame->extension, sizeof(gAutoLaunchBDMGame->extension), (d / 4) & 1 ? \".bin\" : \".iso\");\n"
+         "    snprintf(gAutoLaunchBDMGame->extension, sizeof(gAutoLaunchBDMGame->extension), d >= 16 ? \".zso\" : ((d / 4) & 1 ? \".bin\" : \".iso\"));\n"
          "    snprintf(gAutoLaunchBDMGame->startup, sizeof(gAutoLaunchBDMGame->startup), \"%s\", startup);\n"
          "    gAutoLaunchBDMGame->media = (d % 4 == 3 || ((d / 4) & 1)) ? SCECdPS2CD : SCECdPS2DVD; // a .bin is a CD\n"
          "    gAutoLaunchBDMGame->format = GAME_FORMAT_ISO;\n"
          "    gAutoLaunchBDMGame->parts = 1;\n"
          "    gAutoLaunchBDMGame->sizeMB = st.st_size >> 20;\n"
-         "    if (d >= 8) { // split images: count the parts that follow part 0 (at most 16)\n"
+         "    if (d >= 8 && d < 16) { // split images: count the parts that follow part 0 (at most 16)\n"
          "        while (gAutoLaunchBDMGame->parts < 16) {\n"
          "            snprintf(path, sizeof(path), \"mass%d:%s/%s%s.%d\", found, dirs[d % 4], name, exts[(d / 4) - 2], gAutoLaunchBDMGame->parts);\n"
          "            if (stat(path, &st) != 0)\n                break;\n"
@@ -371,11 +373,21 @@ EDITS = {
          "    // OPL for Prism: a headless start, asked for by the Prism menu (arguments) or by Prism's PS3 app (the marker)\n"
          "    {\n"
          "        char pname[64], pid[16];\n\n"
+         "        if (argc == 4 && !strcmp(argv[1], \"prism-menu\") && !strcmp(argv[2], \"prism-missing\"))\n"
+         "            snprintf(prismMissingMessage, sizeof(prismMissingMessage), \"%.63s not found on the card\", argv[3]);\n"
          "        if (argc == 4 && !strcmp(argv[1], \"prism-launch\"))\n"
          "            prismLaunchHeadless(argv[2], argv[3], argv[0]);\n"
          "        else if (!(argc >= 2 && !strcmp(argv[1], \"prism-menu\")) && prismReadMarker(pname, sizeof(pname), pid, sizeof(pid)))\n"
          "            prismLaunchHeadless(pname, pid, argc > 0 ? argv[0] : NULL);\n"
          "    }\n"),
+        # G7: the restarted menu has initialized video, pads and theme after the intro.
+        ("    guiIntroLoop();\n    guiMainLoop();\n",
+         "    guiIntroLoop();\n"
+         "    if (prismMissingMessage[0]) {\n"
+         "        guiMsgBox(prismMissingMessage, 0, NULL);\n"
+         "        prismMissingMessage[0] = '\\0';\n"
+         "    }\n"
+         "    guiMainLoop();\n"),
     ],
     # 11-28 (G2 on the E01): OPL for Prism keeps its OWN settings. It shares the memory card with any OPL the user
     # runs on its own, and that OPL's saved settings broke it: a "USB prefix" hid the card's folders, "devices start
@@ -1007,7 +1019,10 @@ if _bisect in ("z4", "w2", "w3"):
 _setcfg = "    UsbSetDeviceConfiguration(ds34pad[pad].controlEndp, config->bConfigurationValue, usb_config_set, (void *)pad);\n"
 # Console 12-02: w3 PLAYED past the intro (SET_CONFIGURATION was the hang); the DS4 went solid blue, not red / green.
 #   z5: w3 with the port handed to the DS4 once it runs (the full candidate; the red / green markers stay)
-if _bisect in ("w3", "z5") or _prod:
+# PRISM_PADEMU_SETCFG=1 (12-08, A01): keep stock's SET_CONFIGURATION in Prism's PADEMU. a session (static RE of the A01's
+# ps2_emu, lr/re_notes/hwemu_usb_passthrough_2026-12-08.md): the A01 forwards the PS2 side's control requests to a passed
+# device verbatim and never sends SET_CONFIGURATION to one itself, so without it the guitar stays in the Address state.
+if (_bisect in ("w3", "z5") or _prod) and not os.environ.get("PRISM_PADEMU_SETCFG"):
     EDITS["modules/pademu/ds34usb.c"].append(
         (_setcfg, "    // OPL for Prism: no SET_CONFIGURATION. The PS3 configures a USB pad before it passes it to the PS2 side,\n"
                   "    // and this request from the PS2 side hung the game on the E01 (12-02 bisect z4 / w3)\n"
@@ -1334,6 +1349,155 @@ if _pdiag and not _stubk and not os.environ.get("PRISM_PADEMU_NOLIVE"):
         ("    ds34pad[pad].status |= DS34USB_STATE_RUNNING;\n",
          "    ds34pad[pad].status |= DS34USB_STATE_RUNNING;\n    PRISM_LIVE(); // OPL for Prism (p7)\n"),
     ]
+# PS-button record v2 "PRISMPS2" (12-08, Claude; v1 = Codex job 08, codex_q/out/08_ds4_ps_button_opl): the DS4's PS button
+# and, for the menu, its buttons in the PS2 pad layout, for the PS3 helper (lr/tree ps2emu_stage2/prism/lr_usbcen.c pb_*),
+# which feeds them to the emulator's own PS-button menu (re_notes/gxemu_ps_button_2026-12-03.md). v2 adds: a self word
+# (the helper skips an unrelocated IRX image), the buttons (navigation on a DS4-only console) and the report counter (the
+# helper trusts only a record whose words move: a stale copy from an earlier IOP session never does). USB production
+# builds only: historic bisects, stock PADEMU and STUBK unchanged; PRISM_NO_PS_BUTTON=1 leaves it out.
+if _prod and not _stubk and not os.environ.get("PRISM_NO_PS_BUTTON"):
+    _ps_record = """// OPL for Prism (ps2): "PRISMPS2", 28 bytes, little-endian. +8 self (its IOP address); +12+4*pad: bit 0 PS held,
+// bit 1 a valid report from a running DS4, bits 8..15 Select L3 R3 Start Up Right Down Left, bits 16..23 L2 R2 L1 R1
+// Tri Cir Cro Squ (pressed = 1), bits 26..31 the report counter. 0 = no DS4.
+struct prism_ps_s {
+    char magic[8];
+    u32 self;
+    volatile u32 port[4];
+};
+static struct prism_ps_s prism_ps __attribute__((used, aligned(4))) =
+    {{'P', 'R', 'I', 'S', 'M', 'P', 'S', '2'}, (u32)&prism_ps, {0, 0, 0, 0}};
+
+static void prism_ps_report(int pad, int result, int bytes, const u8 *data)
+{
+    static const u8 dpad[9] = {0x10, 0x30, 0x20, 0x60, 0x40, 0xC0, 0x80, 0x90, 0};
+    u32 state = 0;
+    if ((unsigned int)pad >= 4)
+        return;
+    if (ds34pad[pad].type == DS4 && (ds34pad[pad].status & DS34USB_STATE_RUNNING) &&
+        result == USB_RC_OK && bytes == 64 && data[0] == 1) {
+        const struct ds4report *r = (const struct ds4report *)data;
+        u32 lo = (r->Dpad > 8 ? 0 : dpad[r->Dpad]) | r->Share | r->L3 << 1 | r->R3 << 2 | r->Option << 3;
+        u32 hi = r->L2 | r->R2 << 1 | r->L1 << 2 | r->R1 << 3 | r->Triangle << 4 | r->Circle << 5 | r->Cross << 6 |
+                 r->Square << 7;
+        state = 2u | (data[7] & 1u) | lo << 8 | hi << 16 | (u32)(data[7] & 0xFC) << 24;
+    }
+    prism_ps.port[pad] = state;
+}
+
+"""
+    EDITS["modules/pademu/ds34usb.c"] += [
+        ("ds34usb_device ds34pad[MAX_PADS];\n",
+         "ds34usb_device ds34pad[MAX_PADS];\n\n" + _ps_record),
+        ("static void prism_rx_cb(int resultCode, int bytes, void *arg)\n{\n    int pad = (int)arg;\n",
+         "static void prism_rx_cb(int resultCode, int bytes, void *arg)\n{\n    int pad = (int)arg;\n\n"
+         "    prism_ps_report(pad, resultCode, bytes, prism_rx_buf[pad]);\n"),
+        ("    ds34pad[pad].devId = devId;\n",
+         "    prism_ps.port[pad] = 0; // new device: never inherit PS held\n    ds34pad[pad].devId = devId;\n"),
+        ("    ds34pad[pad].status = DS34USB_STATE_DISCONNECTED;\n",
+         "    ds34pad[pad].status = DS34USB_STATE_DISCONNECTED;\n    prism_ps.port[pad] = 0; // disconnect and reset\n"),
+        ("        ds34pad[pad].status = 0;\n",
+         "        prism_ps.port[pad] = 0; // init (including re-init)\n        ds34pad[pad].status = 0;\n"),
+        ("        != USB_RC_OK)\n        prism_rx_busy[pad] = 0;\n}\n",
+         "        != USB_RC_OK) {\n        prism_rx_busy[pad] = 0;\n"
+         "        prism_ps.port[pad] = 0; // submission failed: no valid current report\n    }\n}\n"),
+    ]
+
+# RX WATCHDOG (12-08, Claude; Bananafuzzbuddy: "focus on fixing the A01"). The A01 tester: with PADEMU on and a USB pad plugged
+# in (the GH3 wireless dongle 12BA:0100, or a DS4), the game's start is a black screen and sometimes even the
+# emulator's PS menu will not open; dongle out = the game loads. The E01's PADEMU freeze (12-04 pd1g, 3 of 10) was a
+# report read that never came back, data or error; the emulated IOP then ran only every few seconds. A wireless
+# dongle whose guitar is off or not synced sends no reports at all, so its read waits forever. The fix: a 100 ms
+# thread; a RUNNING pad that has delivered no report for ~300 ms gets its read cancelled (the pipe closed: usbd
+# aborts the request) and reopened, at most 3 times; then the pipe stays CLOSED, so no request is left waiting and the
+# game runs without that pad. Each read carries a generation number so a cancelled read's late callback is ignored.
+# Once a pad has delivered a report the watchdog leaves it alone. PRISM_NO_RX_WATCHDOG=1 leaves it out.
+if _prod and not _stubk and not os.environ.get("PRISM_NO_PS_BUTTON") and not os.environ.get("PRISM_NO_RX_WATCHDOG"):
+    EDITS.setdefault("modules/pademu/imports.lst", []).append(
+        ("I_DelayThread\n", "I_CreateThread\nI_StartThread\nI_DelayThread\n"))
+    EDITS["modules/pademu/ds34usb.c"] += [
+        ("static void prism_rx_start(int pad);\n",
+         """static void prism_rx_start(int pad);
+// OPL for Prism (rx watchdog, 12-08): see apply_prism.py "RX WATCHDOG"
+static UsbEndpointDescriptor *prism_in_ep[MAX_PADS]; // the IN endpoint, to reopen it
+static volatile u8 prism_rx_gen[MAX_PADS];           // generation of the read in flight
+static u8 prism_wd_age[MAX_PADS], prism_wd_try[MAX_PADS];
+static int prism_wd_tid = -1;
+"""),
+        ("prism_rx_cb, (void *)pad)", "prism_rx_cb, (void *)(pad | prism_rx_gen[pad] << 8))"),
+        ("(void *)port) != USB_RC_OK)", "(void *)(port | prism_rx_gen[port] << 8)) != USB_RC_OK)"),
+        ("    int pad = (int)arg;\n\n    prism_ps_report(pad, resultCode, bytes, prism_rx_buf[pad]);\n",
+         "    int pad = (int)arg & 0xFF;\n\n"
+         "    if (pad >= MAX_PADS || (((int)arg >> 8) & 0xFF) != prism_rx_gen[pad]) // rx watchdog: a cancelled read\n"
+         "        return;\n"
+         "    prism_ps_report(pad, resultCode, bytes, prism_rx_buf[pad]);\n"),
+        ("ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, in);",
+         "ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, in), prism_in_ep[pad] = in;"),
+        ("ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, endpoint);",
+         "ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, endpoint), prism_in_ep[pad] = endpoint;"),
+        ("    prism_rx_ok[pad] = 0; // OPL for Prism (p6): a new device, no report yet\n",
+         "    prism_rx_ok[pad] = 0; // OPL for Prism (p6): a new device, no report yet\n"
+         "    prism_in_ep[pad] = NULL, prism_wd_age[pad] = 0, prism_wd_try[pad] = 0; // rx watchdog\n"),
+        ("    prism_rx_busy[pad] = 0; // OPL for Prism (z3)\n",
+         "    prism_rx_busy[pad] = 0; // OPL for Prism (z3)\n"
+         "    prism_in_ep[pad] = NULL; // rx watchdog\n    prism_rx_gen[pad]++;\n"),
+        ("    if (UsbRegisterDriver(&usb_driver) != USB_RC_OK) {\n",
+         """    if (prism_wd_tid < 0) { // OPL for Prism: the rx watchdog thread, once
+        iop_thread_t t;
+
+        t.attr = TH_C;
+        t.option = 0;
+        t.thread = prism_wd_thread;
+        t.stacksize = 0x800;
+        t.priority = 0x60;
+        prism_wd_tid = CreateThread(&t);
+        if (prism_wd_tid >= 0)
+            StartThread(prism_wd_tid, NULL);
+    }
+
+    if (UsbRegisterDriver(&usb_driver) != USB_RC_OK) {
+"""),
+        ("int ds34usb_init(u8 pads, u8 options)\n{\n",
+         """// OPL for Prism (rx watchdog, 12-08): a running pad with no report for ~300 ms: cancel its read (close the pipe)
+// and reopen it, at most 3 times; then leave the pipe closed so no read stays queued
+static void prism_wd_thread(void *arg)
+{
+    int pad;
+
+    (void)arg;
+    while (1) {
+        DelayThread(100 * 1000);
+        for (pad = 0; pad < MAX_PADS; pad++) {
+            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || prism_rx_ok[pad] || prism_in_ep[pad] == NULL ||
+                ds34pad[pad].interruptEndp < 0) {
+                prism_wd_age[pad] = 0;
+                continue;
+            }
+            if (++prism_wd_age[pad] < 3)
+                continue;
+            prism_wd_age[pad] = 0;
+            WaitSema(ds34pad[pad].sema);
+            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_rx_ok[pad] && prism_in_ep[pad] != NULL &&
+                ds34pad[pad].interruptEndp >= 0) {
+                prism_rx_gen[pad]++; // the cancelled read's callback is ignored from here on
+                UsbCloseEndpoint(ds34pad[pad].interruptEndp);
+                ds34pad[pad].interruptEndp = -1;
+                prism_rx_busy[pad] = 0;
+                prism_ps.port[pad] = 0;
+                if (++prism_wd_try[pad] <= 3) {
+                    ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(ds34pad[pad].devId, prism_in_ep[pad]);
+                    prism_rx_start(pad);
+                }
+            }
+            SignalSema(ds34pad[pad].sema);
+        }
+    }
+}
+
+int ds34usb_init(u8 pads, u8 options)
+{
+"""),
+    ]
+
 # p5 + STUBK (12-04, PC stand-in only): the stub's 1 s thread also prints PADEMU's freeze record, so a PCSX2 run shows it
 # filling (on the console only the PS3 helper reads it)
 if _stubk and _pdiag:
@@ -1437,6 +1601,288 @@ if os.environ.get("PRISM_NO_SPLIT_TRIM"):
     EDITS = {k: [e for e in v if "this part's fragments end where its bytes do" not in e[1]] for k, v in EDITS.items()}
     EDITS["src/bdmsupport.c"].append(("    u64 prismPartBytes[16]; // OPL for Prism: each part's size, for a split set's layer 1\n",
                                       "    u64 prismPartBytes[16] = {0}; // calibration build: no trim, so nothing records the sizes\n"))
+
+# Card notice: menu module refusal covers missing header and no ready card.
+EDITS.setdefault('src/opl.c', []).extend([('int gEnableNotifications;\n', "int gEnableNotifications;\n// OPL for Prism: started from a disc (Prism's OPL carrier), and the Prism card did not connect\nint gPrismFromDisc;\nvolatile int gPrismCardMissing;\n"), ('int main(int argc, char *argv[])\n{\n', 'int main(int argc, char *argv[])\n{\n    gPrismFromDisc = (argc > 0 && argv[0] != NULL && !strncmp(argv[0], "cdrom", 5)); // OPL for Prism\n')])
+EDITS.setdefault('include/opl.h', []).extend([('extern int gEnableNotifications;\n', 'extern int gEnableNotifications;\nextern int gPrismFromDisc;           // OPL for Prism\nextern volatile int gPrismCardMissing;\n')])
+EDITS.setdefault('src/gui.c', []).extend([('        if (gFrameHook)\n            gFrameHook();\n    }\n}\n', '        if (gFrameHook)\n            gFrameHook();\n\n        // OPL for Prism: say why the Prism card has no page, once a session (an IOP reset sets the flag again)\n        if (gPrismFromDisc && gPrismCardMissing && !prismNoticeShown) {\n            prismNoticeShown = 1;\n            guiMsgBox("Prism card not found: start OPL from Prism", 0, NULL);\n        }\n    }\n}\n'), ('static int showPartPopup = 0;\n', 'static int showPartPopup = 0;\nstatic int prismNoticeShown = 0; // OPL for Prism\n')])
+
+# 12-10 DEFAULT (Bananafuzzbuddy 12-10: "yes make it the default with the heal"; E01 runs hf10 / hf10b: two DS4s from the start, a
+# mid-game replug, no stall): the RX re-arm, configure-if-unconfigured and the stall heal below are ON in every Prism
+# PADEMU build. Opt out: PRISM_PADEMU_NOFIX=1 (all three = the 12-09 default) or one at a time PRISM_NO_RX_REARM /
+# PRISM_PADEMU_NOCFGIF / PRISM_PADEMU_NOHEAL. STUBK and EARLY builds keep them opt-in (never combined). The old opt-in
+# variables PRISM_RX_REARM / PRISM_PADEMU_CFGIF / PRISM_PADEMU_HEAL still force one on.
+_fixdef = not (os.environ.get("PRISM_PADEMU_NOFIX") or _stubk or os.environ.get("PRISM_PADEMU_EARLY"))
+_rearm_on = bool(os.environ.get("PRISM_RX_REARM")) or (_fixdef and not os.environ.get("PRISM_NO_RX_REARM"))
+_cfgif_on = bool(os.environ.get("PRISM_PADEMU_CFGIF")) or (_fixdef and not os.environ.get("PRISM_PADEMU_NOCFGIF"))
+_heal_on = bool(os.environ.get("PRISM_PADEMU_HEAL")) or (_fixdef and not os.environ.get("PRISM_PADEMU_NOHEAL"))
+
+# RX RE-ARM (12-09, a session; default ON since 12-10, PRISM_NO_RX_REARM=1 = off). E01 run 7 (two DS4s direct, carrier
+# E01H, record read live): both pads RUNNING, pad 0 delivered 438 reports, then from about when the second pad came up
+# every read failed with usbd rc 5 (NORESPONSE) and the second pad never delivered one. The 12-08 watchdog CLOSES and
+# reopens a running pad's IN pipe that has not reported within ~300 ms; re_notes/gxemu_usb_passthrough_stall_2026-12-04.md
+# section 3 says gxemu ignores the skip bit, frees a closed pipe's shadow ED with no frame wait, and retires a late TD
+# into the freed ED's memory ("do not do it while a DS4 is delivering reports"). This build never closes a pipe: the
+# same thread re-arms (a new read) a running pad that has no read in flight, at most every 100 ms. It also adds per-pad
+# counters to the PRISMPD1 record (+0x58: rx[2], err[2] = count | rc << 16, tx[2] = LED/rumble OUT completions | rc << 16,
+# rearm[2]) written by the callbacks through prism_pd_pp. Requires the watchdog block above.
+_rearm = bool(_prod and not _stubk and not os.environ.get("PRISM_NO_PS_BUTTON") and not os.environ.get("PRISM_NO_RX_WATCHDOG")
+          and _rearm_on)
+if _rearm:
+    EDITS["modules/pademu/pademu.c"] += [
+        ("    u32 rx, rxerr;            // DS4 report callbacks; failed ones (count | last result code << 16)\n",
+         "    u32 rx, rxerr;            // DS4 report callbacks; failed ones (count | last result code << 16)\n"
+         "    u32 pp[8];                // OPL for Prism (re-arm, 12-09): per pad rx[2], err[2], tx[2], rearm[2]\n"),
+        ("volatile u32 prism_rx_n, prism_rx_err; // ds34usb.c counts them (the BT build has no ds34usb: they stay 0)\n",
+         "volatile u32 prism_rx_n, prism_rx_err; // ds34usb.c counts them (the BT build has no ds34usb: they stay 0)\n"
+         "u32 *const prism_pd_pp = prism_pd.pp; // OPL for Prism (re-arm, 12-09): written by ds34usb.c\n"),
+    ]
+    EDITS["modules/pademu/ds34usb.c"] += [
+        ("extern u32 *const prism_pd_live; // OPL for Prism (p7, pademu.c): the record's st, rx, rxerr\n",
+         "extern u32 *const prism_pd_live; // OPL for Prism (p7, pademu.c): the record's st, rx, rxerr\n"
+         "extern u32 *const prism_pd_pp; // OPL for Prism (re-arm, 12-09, pademu.c): rx[2], err[2], tx[2], rearm[2]\n"
+         "#define PRISM_PP_RC(i, rc) (prism_pd_pp[i] = ((prism_pd_pp[i] + 1) & 0xFFFF) | ((u32)(rc) << 16))\n"),
+        ("        prism_rx_n++;\n        if (bytes > 0 && pad < MAX_PADS)\n",
+         "        prism_rx_n++;\n        if (pad < 2)\n            prism_pd_pp[pad]++;\n        if (bytes > 0 && pad < MAX_PADS)\n"),
+        ("    else\n        prism_rx_err = ((prism_rx_err + 1) & 0xFFFF) | ((u32)resultCode << 16);\n",
+         "    else {\n        prism_rx_err = ((prism_rx_err + 1) & 0xFFFF) | ((u32)resultCode << 16);\n"
+         "        if (pad < 2)\n            PRISM_PP_RC(2 + pad, resultCode);\n    }\n"),
+        ("    prism_tx_busy[pad] = 0; // OPL for Prism (z3)\n\n",
+         "    prism_tx_busy[pad] = 0; // OPL for Prism (z3)\n    if (pad < 2)\n        PRISM_PP_RC(4 + pad, resultCode);\n\n"),
+        ("""// OPL for Prism (rx watchdog, 12-08): a running pad with no report for ~300 ms: cancel its read (close the pipe)
+// and reopen it, at most 3 times; then leave the pipe closed so no read stays queued
+static void prism_wd_thread""",
+         """// OPL for Prism (re-arm, 12-09; replaces the 12-08 close / reopen watchdog): never close a pipe while pads run
+// (gxemu frees a closed pipe's shadow ED with no frame wait). A running pad with no read in flight (its last read
+// failed) gets a new one, at most every 100 ms
+static void prism_wd_thread"""),
+        ("""            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || prism_rx_ok[pad] || prism_in_ep[pad] == NULL ||
+                ds34pad[pad].interruptEndp < 0) {
+                prism_wd_age[pad] = 0;
+                continue;
+            }
+            if (++prism_wd_age[pad] < 3)
+                continue;
+            prism_wd_age[pad] = 0;
+            WaitSema(ds34pad[pad].sema);
+            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_rx_ok[pad] && prism_in_ep[pad] != NULL &&
+                ds34pad[pad].interruptEndp >= 0) {
+                prism_rx_gen[pad]++; // the cancelled read's callback is ignored from here on
+                UsbCloseEndpoint(ds34pad[pad].interruptEndp);
+                ds34pad[pad].interruptEndp = -1;
+                prism_rx_busy[pad] = 0;
+                prism_ps.port[pad] = 0;
+                if (++prism_wd_try[pad] <= 3) {
+                    ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(ds34pad[pad].devId, prism_in_ep[pad]);
+                    prism_rx_start(pad);
+                }
+            }
+            SignalSema(ds34pad[pad].sema);
+""",
+         """            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || ds34pad[pad].interruptEndp < 0 || prism_rx_busy[pad])
+                continue;
+            WaitSema(ds34pad[pad].sema);
+            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && ds34pad[pad].interruptEndp >= 0 && !prism_rx_busy[pad]) {
+                if (pad < 2)
+                    prism_pd_pp[6 + pad]++;
+                prism_rx_start(pad); // OPL for Prism (re-arm)
+            }
+            SignalSema(ds34pad[pad].sema);
+"""),
+    ]
+
+# CONFIGURE IF UNCONFIGURED (12-09 night, a session; default ON since 12-10, PRISM_PADEMU_NOCFGIF=1 = off). E01 runs
+# e01hq / e01hq3: only one DS4 ever delivers; the other's reads fail with rc 5 (NORESPONSE), a pad plugged in later never
+# delivers even alone, and its LED write never lit it. The skip above (12-02) assumes the PS3 configured every pad; the
+# A01 RE (a session 12-08) says the PS3 never configures a passed device. This build asks each pad GET_CONFIGURATION and
+# sends SET_CONFIGURATION only when it answers 0, so a pad the PS3 configured keeps the 12-02 path (no SET). Outcome bits
+# in the pad's status (the record's st byte): 0x10 answered 0 and SET sent, 0x20 answered configured, 0x40 GET failed
+# (then the 12-02 path), 0x80 SET failed. Requires the skip block above.
+_cfgif = bool((_bisect in ("w3", "z5") or _prod) and not os.environ.get("PRISM_PADEMU_SETCFG") and _cfgif_on)
+if _cfgif:
+    EDITS["modules/pademu/ds34usb.c"] += [
+        ("static void usb_config_set(int result, int count, void *arg);\n",
+         "static void usb_config_set(int result, int count, void *arg);\n"
+         "// OPL for Prism (cfgif): outcome bits in the pad's status (the record's st byte)\n"
+         "#define PRISM_CFG_SENT 0x10   // the pad answered 0: SET_CONFIGURATION sent\n"
+         "#define PRISM_CFG_HAD 0x20    // the pad answered configured: no SET (the 12-02 path)\n"
+         "#define PRISM_CFG_GETERR 0x40 // GET_CONFIGURATION failed: the 12-02 path\n"
+         "#define PRISM_CFG_SETERR 0x80 // SET_CONFIGURATION failed\n"
+         "static u8 prism_cfg_now[MAX_PADS][4] __attribute((aligned(4)));\n"
+         "static u8 prism_cfg_val[MAX_PADS];\n"
+         "static void prism_cfg_got(int result, int count, void *arg);\n"),
+        ("    // OPL for Prism: no SET_CONFIGURATION. The PS3 configures a USB pad before it passes it to the PS2 side,\n"
+         "    // and this request from the PS2 side hung the game on the E01 (12-02 bisect z4 / w3)\n"
+         "    usb_config_set(0, 0, (void *)pad);\n",
+         "    // OPL for Prism (cfgif, E01 test): ask the pad its configuration; SET_CONFIGURATION only if it answers 0\n"
+         "    // (12-02: SET to a pad the PS3 had configured hung the game on the E01)\n"
+         "    prism_cfg_val[pad] = config->bConfigurationValue;\n"
+         "    prism_cfg_now[pad][0] = 0xFF;\n"
+         "    if (sceUsbdGetConfiguration(ds34pad[pad].controlEndp, prism_cfg_now[pad], prism_cfg_got, (void *)pad) != USB_RC_OK) {\n"
+         "        ds34pad[pad].status |= PRISM_CFG_GETERR;\n"
+         "        usb_config_set(0, 0, (void *)pad);\n"
+         "    }\n"),
+        ("static void usb_config_set(int result, int count, void *arg)\n{\n    int pad = (int)arg;\n",
+         "// OPL for Prism (cfgif): SET_CONFIGURATION's answer, then the usual configure step\n"
+         "static void prism_cfg_done(int result, int count, void *arg)\n"
+         "{\n"
+         "    int pad = (int)arg;\n"
+         "\n"
+         "    if (!(ds34pad[pad].status & DS34USB_STATE_CONNECTED))\n"
+         "        return; // unplugged meanwhile\n"
+         "    if (result != USB_RC_OK)\n"
+         "        ds34pad[pad].status |= PRISM_CFG_SETERR;\n"
+         "    usb_config_set(result, count, arg);\n"
+         "}\n"
+         "\n"
+         "static void prism_cfg_got(int result, int count, void *arg)\n"
+         "{\n"
+         "    int pad = (int)arg;\n"
+         "\n"
+         "    if (!(ds34pad[pad].status & DS34USB_STATE_CONNECTED))\n"
+         "        return; // unplugged meanwhile\n"
+         "    if (result == USB_RC_OK && count >= 1 && prism_cfg_now[pad][0] == 0) {\n"
+         "        ds34pad[pad].status |= PRISM_CFG_SENT;\n"
+         "        PRISM_LIVE();\n"
+         "        if (sceUsbdSetConfiguration(ds34pad[pad].controlEndp, prism_cfg_val[pad], prism_cfg_done, arg) == USB_RC_OK)\n"
+         "            return;\n"
+         "        ds34pad[pad].status |= PRISM_CFG_SETERR;\n"
+         "    } else\n"
+         "        ds34pad[pad].status |= (result == USB_RC_OK && count >= 1) ? PRISM_CFG_HAD : PRISM_CFG_GETERR;\n"
+         "    usb_config_set(result, count, arg);\n"
+         "}\n"
+         "\n"
+         "static void usb_config_set(int result, int count, void *arg)\n{\n    int pad = (int)arg;\n"),
+    ]
+
+# STALL HEAL (12-10 00:xx, a session; default ON since 12-10, PRISM_PADEMU_NOHEAL=1 = off; needs CFGIF + the re-arm). Run hf9_e01hc:
+# a RUNNING pad can go silent on the wire (its IN TD CC 5, ED not halted, no gxemu rec change) - the same signature as
+# an unconfigured pad (E01HQ3's late pads) - and a replug, which now ends in SET_CONFIGURATION, always healed it. The
+# watchdog now probes a running pad with 12 failed reads in a row (~200 ms of rc 5 while the game polls), no good read
+# for 0.5 s with failed ones, or no good read for 1 s at all (a read that never completes): GET_CONFIGURATION; answer 0 -> SET_CONFIGURATION again (= the replug's effect); any other answer is only
+# recorded (SET to a configured pad is what hung 12-02). Per pad u8 prism_st_rec = probes << 4 (at most 15) | outcome:
+# 1 answered 0, SET sent / 2 SET done / 3 SET failed / 4 answered configured / 5 GET no response (rc 5) / 6 GET not
+# submitted / 7 GET failed otherwise. It goes into the record's st word, bits 16-23 pad 0 and 24-31 pad 1 (the helper
+# prints st in full and logs a pd line when it changes). Re-probe waits 2 s x probes (at most 25 s).
+if _cfgif and _heal_on and (_rearm or os.environ.get("PRISM_PADEMU_HEAL")):
+    if not _rearm:   # asked for by name without the re-arm; by default the heal just stays out
+        raise SystemExit("PRISM_PADEMU_HEAL needs the RX re-arm (the watchdog it extends)")
+    EDITS["modules/pademu/ds34usb.c"] += [
+        ("(ds34pad[1].status & 0xFF) << 8, \\\n",
+         "(ds34pad[1].status & 0xFF) << 8 | \\\n"
+         "                      (u32)prism_st_rec[0] << 16 | (u32)prism_st_rec[1] << 24, \\\n"),
+        ("static void prism_cfg_got(int result, int count, void *arg);\n",
+         "static void prism_cfg_got(int result, int count, void *arg);\n"
+         "// OPL for Prism (heal): consecutive failed reads, 100 ms ticks since the last good read, probe in\n"
+         "// flight (1 GET, 2 SET), ticks before the next probe, and probes << 4 | last outcome (the record's st bits 16-31)\n"
+         "static volatile u8 prism_st_fail[MAX_PADS], prism_st_quiet[MAX_PADS], prism_st_probe[MAX_PADS], prism_st_wait[MAX_PADS];\n"
+         "static volatile u8 prism_st_rec[MAX_PADS];\n"
+         "static void prism_heal_probe(int pad);\n"),
+        ("prism_wd_age[pad] = 0, prism_wd_try[pad] = 0; // rx watchdog\n",
+         "prism_wd_age[pad] = 0, prism_wd_try[pad] = 0; // rx watchdog\n"
+         "    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0, prism_st_probe[pad] = 0, prism_st_wait[pad] = 0, prism_st_rec[pad] = 0; // heal\n"),
+        ("    if (resultCode == USB_RC_OK) { // OPL for Prism (p5, p6)\n",
+         "    if (resultCode == USB_RC_OK) // OPL for Prism (heal): a good read; count the failed ones in a row\n"
+         "        prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;\n"
+         "    else if (prism_st_fail[pad] < 255)\n"
+         "        prism_st_fail[pad]++;\n"
+         "    if (resultCode == USB_RC_OK) { // OPL for Prism (p5, p6)\n"),
+        ("static void prism_rx_start(int pad)\n{\n",
+         "// OPL for Prism (heal): record an outcome, wait before the next probe\n"
+         "static void prism_heal_note(int pad, int code, int wait)\n"
+         "{\n"
+         "    prism_st_rec[pad] = (prism_st_rec[pad] & 0xF0) | code;\n"
+         "    prism_st_wait[pad] = wait;\n"
+         "    PRISM_LIVE();\n"
+         "}\n"
+         "\n"
+         "static int prism_heal_wait(int pad)\n"
+         "{\n"
+         "    int w = (prism_st_rec[pad] >> 4) * 20;\n"
+         "\n"
+         "    return w > 250 ? 250 : w;\n"
+         "}\n"
+         "\n"
+         "// a callback for a pad that was unplugged meanwhile (its slot may hold another device now)\n"
+         "static int prism_heal_stale(int pad, void *arg)\n"
+         "{\n"
+         "    return pad >= MAX_PADS || ds34pad[pad].devId != ((int)arg >> 8) || !(ds34pad[pad].status & DS34USB_STATE_RUNNING);\n"
+         "}\n"
+         "\n"
+         "static void prism_heal_set(int result, int count, void *arg)\n"
+         "{\n"
+         "    int pad = (int)arg & 0xFF;\n"
+         "\n"
+         "    (void)count;\n"
+         "    if (prism_heal_stale(pad, arg))\n"
+         "        return;\n"
+         "    prism_st_probe[pad] = 0;\n"
+         "    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;\n"
+         "    if (result == USB_RC_OK)\n"
+         "        prism_heal_note(pad, 2, 5);\n"
+         "    else\n"
+         "        prism_heal_note(pad, 3, prism_heal_wait(pad));\n"
+         "}\n"
+         "\n"
+         "static void prism_heal_got(int result, int count, void *arg)\n"
+         "{\n"
+         "    int pad = (int)arg & 0xFF;\n"
+         "\n"
+         "    if (prism_heal_stale(pad, arg))\n"
+         "        return;\n"
+         "    if (result == USB_RC_OK && count >= 1 && prism_cfg_now[pad][0] == 0) {\n"
+         "        prism_st_probe[pad] = 2;\n"
+         "        prism_heal_note(pad, 1, 0);\n"
+         "        if (sceUsbdSetConfiguration(ds34pad[pad].controlEndp, prism_cfg_val[pad], prism_heal_set, arg) == USB_RC_OK)\n"
+         "            return;\n"
+         "        prism_st_probe[pad] = 0;\n"
+         "        prism_heal_note(pad, 3, prism_heal_wait(pad));\n"
+         "        return;\n"
+         "    }\n"
+         "    prism_st_probe[pad] = 0;\n"
+         "    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;\n"
+         "    prism_heal_note(pad, result == USB_RC_NORESPONSE ? 5 : result != USB_RC_OK || count < 1 ? 7 : 4, prism_heal_wait(pad));\n"
+         "}\n"
+         "\n"
+         "// called by the watchdog with the pad's sema held\n"
+         "static void prism_heal_probe(int pad)\n"
+         "{\n"
+         "    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;\n"
+         "    if ((prism_st_rec[pad] & 0xF0) != 0xF0)\n"
+         "        prism_st_rec[pad] += 0x10;\n"
+         "    prism_st_probe[pad] = 1;\n"
+         "    prism_cfg_now[pad][0] = 0xFF;\n"
+         "    if (sceUsbdGetConfiguration(ds34pad[pad].controlEndp, prism_cfg_now[pad], prism_heal_got,\n"
+         "                                (void *)(pad | ds34pad[pad].devId << 8)) != USB_RC_OK) {\n"
+         "        prism_st_probe[pad] = 0;\n"
+         "        prism_heal_note(pad, 6, prism_heal_wait(pad));\n"
+         "    }\n"
+         "}\n"
+         "\n"
+         "static void prism_rx_start(int pad)\n{\n"),
+        ("        for (pad = 0; pad < MAX_PADS; pad++) {\n"
+         "            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || ds34pad[pad].interruptEndp < 0 || prism_rx_busy[pad])\n"
+         "                continue;\n",
+         "        for (pad = 0; pad < MAX_PADS; pad++) {\n"
+         "            // OPL for Prism (heal): 12 failed reads in a row (~200 ms of rc 5 while the game polls), no good read for\n"
+         "            // 0.5 s with failed ones, or none for 1 s at all (a read that never completes): ask the pad\n"
+         "            // GET_CONFIGURATION; 0 -> SET_CONFIGURATION again (what a replug did, run hf9)\n"
+         "            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_st_probe[pad]) {\n"
+         "                if (prism_st_quiet[pad] < 255)\n"
+         "                    prism_st_quiet[pad]++;\n"
+         "                if (prism_st_wait[pad])\n"
+         "                    prism_st_wait[pad]--;\n"
+         "                else if (prism_st_fail[pad] >= 12 || prism_st_quiet[pad] >= (prism_st_fail[pad] ? 5 : 10)) {\n"
+         "                    WaitSema(ds34pad[pad].sema);\n"
+         "                    if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_st_probe[pad])\n"
+         "                        prism_heal_probe(pad);\n"
+         "                    SignalSema(ds34pad[pad].sema);\n"
+         "                }\n"
+         "            }\n"
+         "            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || ds34pad[pad].interruptEndp < 0 || prism_rx_busy[pad])\n"
+         "                continue;\n"),
+    ]
+
 for name, lst in EDITS.items():
     p = os.path.join(tree, name)
     s = open(p, encoding="utf-8", newline="").read()

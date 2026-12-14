@@ -37,7 +37,10 @@ int main(void)
 		"mode=iso\niso=/DVD/Game.iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLES-50000\n");
 	text("hdd, online", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 1 }, 1,
 		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\n");
-	text("hdd, online off: no cfg at all", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 0 }, 0, "");
+	text("hdd, online off (0.94): mode=net, no adapter, for the USB port", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\n");
+	text("hdd, online off, no serial", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", NULL, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\n");
 	text("usb, no serial (NULL): no id line", (ne_launch_t){ 1, "/CD/x.bin", NE_CARRIER, NULL, 1 }, 1,
 		"mode=iso\niso=/CD/x.bin\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nsmap=1\ndma=1\n");
 	text("hdd, serial \"\": no id line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "", 1 }, 1,

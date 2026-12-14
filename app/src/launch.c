@@ -716,7 +716,8 @@ int psp_launcher_set(const char *key, int pref)
  * start block (ps2cap) to hand over with: the game is mounted, and webMAN presses the disc icon once Prism has quit
  * (request_play, as for PS3 games; its press takes a PS2 disc: webMAN-MOD vsh.h exec_xmb_item, /dev_bdvd/SYSTEM.CNF).
  * The module acts only on the title named by carrier= (ne18): a USB game is served in place of Prism Launcher.iso; a
- * hard-disk game, online, gets the network adapter and its patches (mode=net). */
+ * hard-disk game, online, gets the network adapter and its patches (mode=net); 0.94: online off, mode=net without the
+ * adapter, so the PS2's USB port (headset, keyboard, mouse) works for hard-disk games too. */
 static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 {
 	char cfg[NE_CFG_MAX + 1], back[NE_CFG_MAX + 2];
@@ -755,7 +756,7 @@ static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 	}
 	sysFsUnlink(NE_BENCH_MARK);	/* 12-03: a bench marker makes the module miss netemu's disc window (ne_install.h) */
 	ne_direct_prepare();	/* 12-03: the file the module copies this start's start file into (ne_direct.h); not fatal */
-	sysFsUnlink(NE_CFG_FILE);	/* a hard-disk game with online off: no cfg, netemu as stock */
+	sysFsUnlink(NE_CFG_FILE);	/* the last start's (0.94: every start writes one; n > 0 below stays as a guard) */
 	if (n > 0)
 	{
 		f = fopen(NE_CFG_FILE, "wb");

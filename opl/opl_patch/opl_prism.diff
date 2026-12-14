@@ -1,5 +1,5 @@
 diff --git a/Makefile b/Makefile
-index a3c1ee1..d3c414f 100644
+index a3c1ee1..f0c1b0e 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -76,7 +76,7 @@ FRONTEND_OBJS = pad.o xparam.o fntsys.o renderman.o menusys.o OSDHistory.o syste
@@ -7,11 +7,20 @@ index a3c1ee1..d3c414f 100644
  
  IOP_OBJS =	iomanx.o filexio.o ps2fs.o usbd.o bdmevent.o \
 -		bdm.o bdmfs_fatfs.o usbmass_bd.o iLinkman.o IEEE1394_bd.o mx4sio_bd.o \
-+		bdm.o bdmfs_fatfs.o usbmass_bd.o iLinkman.o IEEE1394_bd.o mx4sio_bd.o prism_bd.o prism_bd_ig.o \
++		bdm.o bdmfs_fatfs.o usbmass_bd.o iLinkman.o IEEE1394_bd.o mx4sio_bd.o prism_bd.o prism_bd_ig.o prism_hs.o \
  		ps2atad.o hdpro_atad.o poweroff.o ps2hdd.o xhdd.o genvmc.o lwnbdsvr.o \
  		ps2dev9.o smsutils.o ps2ip.o smap.o isofs.o nbns-iop.o \
  		sio2man.o padman.o mcman.o mcserv.o \
-@@ -574,6 +574,19 @@ endif
+@@ -495,7 +495,7 @@ modules/isofs/isofs.irx: modules/isofs
+ $(EE_ASM_DIR)isofs.c: modules/isofs/isofs.irx | $(EE_ASM_DIR)
+ 	$(BIN2C) $< $@ $(*F)_irx
+ 
+-$(EE_ASM_DIR)usbd.c: $(PS2SDK)/iop/irx/usbd_mini.irx | $(EE_ASM_DIR)
++$(EE_ASM_DIR)usbd.c: prism_usbd_mini.irx | $(EE_ASM_DIR)
+ 	$(BIN2C) $< $@ $(*F)_irx
+ 
+ $(EE_ASM_DIR)libsd.c: $(PS2SDK)/iop/irx/libsd.irx | $(EE_ASM_DIR)
+@@ -574,6 +574,25 @@ endif
  modules/bdmevent/bdmevent.irx: modules/bdmevent
  	$(MAKE) -C $<
  
@@ -28,9 +37,27 @@ index a3c1ee1..d3c414f 100644
 +$(EE_ASM_DIR)prism_bd_ig.c: modules/prism_bd_ig/prism_bd_ig.irx | $(EE_ASM_DIR)
 +	$(BIN2C) $< $@ $(*F)_irx
 +
++modules/prism_hs/prism_hs.irx: modules/prism_hs
++	$(MAKE) -C $<
++
++$(EE_ASM_DIR)prism_hs.c: modules/prism_hs/prism_hs.irx | $(EE_ASM_DIR)
++	$(BIN2C) $< $@ $(*F)_irx
++
  $(EE_ASM_DIR)bdmevent.c: modules/bdmevent/bdmevent.irx | $(EE_ASM_DIR)
  	$(BIN2C) $< $@ $(*F)_irx
  
+diff --git a/ee_core/include/coreconfig.h b/ee_core/include/coreconfig.h
+index eac6e6a..44a9205 100644
+--- a/ee_core/include/coreconfig.h
++++ b/ee_core/include/coreconfig.h
+@@ -64,6 +64,7 @@ struct EECoreConfig_t
+     int EnablePadEmuOp;
+     int PadEmuSettings;
+     int PadMacroSettings;
++    int PrismHeadset; // OPL for Prism: load usbd + prism_hs
+ 
+     int EnableGSMOp;
+     struct GsmConfig_t GsmConfig;
 diff --git a/ee_core/include/ee_core.h b/ee_core/include/ee_core.h
 index c0e006e..18b4ee8 100644
 --- a/ee_core/include/ee_core.h
@@ -44,7 +71,7 @@ index c0e006e..18b4ee8 100644
  
  extern int EnableDebug;
 diff --git a/ee_core/include/modules.h b/ee_core/include/modules.h
-index ab132ad..e2fea6a 100644
+index ab132ad..868e2c8 100644
 --- a/ee_core/include/modules.h
 +++ b/ee_core/include/modules.h
 @@ -19,6 +19,9 @@ enum OPL_MODULE_ID {
@@ -57,10 +84,27 @@ index ab132ad..e2fea6a 100644
      // SMB mode modules
      OPL_MODULE_ID_SMSTCPIP,
      OPL_MODULE_ID_SMAP,
+@@ -28,6 +31,7 @@ enum OPL_MODULE_ID {
+     OPL_MODULE_ID_MCEMU,
+ 
+     OPL_MODULE_ID_PADEMU,
++    OPL_MODULE_ID_PRISMHS, // OPL for Prism
+ 
+     // Debugging modules
+     OPL_MODULE_ID_UDPTTY,
 diff --git a/ee_core/src/iopmgr.c b/ee_core/src/iopmgr.c
-index c33c228..72e920d 100644
+index c33c228..4e87608 100644
 --- a/ee_core/src/iopmgr.c
 +++ b/ee_core/src/iopmgr.c
+@@ -115,7 +115,7 @@ static void ResetIopSpecial(const char *args, unsigned int arglen)
+ #endif
+ 
+ #ifdef PADEMU
+-#define PADEMU_ARG || config->EnablePadEmuOp
++#define PADEMU_ARG || config->EnablePadEmuOp || config->PrismHeadset // OPL for Prism: prism_hs needs usbd
+ #else
+ #define PADEMU_ARG
+ #endif
 @@ -145,6 +145,9 @@ static void ResetIopSpecial(const char *args, unsigned int arglen)
          case BDM_M4S_MODE:
              LoadOPLModule(OPL_MODULE_ID_MX4SIOBD, 0, 0, NULL);
@@ -71,6 +115,16 @@ index c33c228..72e920d 100644
          case BDM_HDD_MODE:
              break;
      };
+@@ -203,6 +206,9 @@ int New_Reset_Iop(const char *arg, int arglen)
+         LoadOPLModule(OPL_MODULE_ID_PADEMU, 0, sizeof(args_for_pademu), args_for_pademu);
+     }
+ #endif
++    // OPL for Prism: prism_hs after usbd and PADEMU (they keep the untouched usbd), before the game's own drivers
++    if (iop_reboot_count >= 2 && config->PrismHeadset)
++        LoadOPLModule(OPL_MODULE_ID_PRISMHS, 0, 0, NULL);
+ 
+     DPRINTF("Exiting services...\n");
+     SifExitIopHeap();
 diff --git a/ee_core/src/main.c b/ee_core/src/main.c
 index 438f810..830e5ae 100644
 --- a/ee_core/src/main.c
@@ -112,15 +166,16 @@ index e5daa3c..52124f4 100644
   * Translate DS3 pad data into DS2 pad data.
   * @param in DS4 report
 diff --git a/include/extern_irx.h b/include/extern_irx.h
-index 4acdc9f..5902267 100644
+index 4acdc9f..89d2574 100644
 --- a/include/extern_irx.h
 +++ b/include/extern_irx.h
-@@ -107,6 +107,8 @@ IMPORT_BIN2C(resetspu_irx);
+@@ -107,6 +107,9 @@ IMPORT_BIN2C(resetspu_irx);
  IMPORT_BIN2C(sio2man_irx);
  
  IMPORT_BIN2C(mx4sio_bd_irx);
 +IMPORT_BIN2C(prism_bd_irx);
 +IMPORT_BIN2C(prism_bd_ig_irx);
++IMPORT_BIN2C(prism_hs_irx);
  
  IMPORT_BIN2C(smap_irx);
  
@@ -136,6 +191,27 @@ index e8c905a..651acfd 100644
  
  #define COMPAT_MODE_1 0x01 // Accurate Reads
  #define COMPAT_MODE_2 0x02 // Alternative data read method (Synchronous)
+diff --git a/include/opl.h b/include/opl.h
+index 0d56a6b..bf03996 100644
+--- a/include/opl.h
++++ b/include/opl.h
+@@ -130,6 +130,8 @@ extern int gEnableBdmHDD;
+ extern int gAutosort;
+ extern int gAutoRefresh;
+ extern int gEnableNotifications;
++extern int gPrismFromDisc;           // OPL for Prism
++extern volatile int gPrismCardMissing;
+ extern int gEnableArt;
+ extern int gWideScreen;
+ extern int gVMode; // 0 - Auto, 1 - PAL, 2 - NTSC
+@@ -170,6 +172,7 @@ extern int showCfgPopup;
+ 
+ #ifdef PADEMU
+ extern int gEnablePadEmu;
++extern int gPrismHeadset; // OPL for Prism
+ extern int gPadEmuSettings;
+ extern int gPadMacroSource;
+ extern int gPadMacroSettings;
 diff --git a/include/supportbase.h b/include/supportbase.h
 index 43e6d2f..e5c0cf1 100644
 --- a/include/supportbase.h
@@ -324,10 +400,10 @@ index 2bbf933..8e2bd92 100644
  {
      out->nButtonStateL = ~in->ButtonStateL;
 diff --git a/modules/pademu/ds34usb.c b/modules/pademu/ds34usb.c
-index 96f180f..b29d2f6 100644
+index 96f180f..d312235 100644
 --- a/modules/pademu/ds34usb.c
 +++ b/modules/pademu/ds34usb.c
-@@ -55,6 +55,19 @@ static u8 rgbled_patterns[][2][3] =
+@@ -55,6 +55,27 @@ static u8 rgbled_patterns[][2][3] =
  };
  
  static u8 usb_buf[MAX_BUFFER_SIZE + 32] __attribute((aligned(4))) = {0};
@@ -339,18 +415,75 @@ index 96f180f..b29d2f6 100644
 +static volatile u8 prism_rx_busy[MAX_PADS], prism_tx_busy[MAX_PADS];
 +extern volatile u32 prism_rx_n, prism_rx_err; // OPL for Prism (p5, pademu.c): report callbacks; failed ones
 +extern u32 *const prism_pd_live; // OPL for Prism (p7, pademu.c): the record's st, rx, rxerr
-+#define PRISM_LIVE() (prism_pd_live[0] = (ds34pad[0].status & 0xFF) | (ds34pad[1].status & 0xFF) << 8, \
++extern u32 *const prism_pd_pp; // OPL for Prism (re-arm, 12-09, pademu.c): rx[2], err[2], tx[2], rearm[2]
++#define PRISM_PP_RC(i, rc) (prism_pd_pp[i] = ((prism_pd_pp[i] + 1) & 0xFFFF) | ((u32)(rc) << 16))
++#define PRISM_LIVE() (prism_pd_live[0] = (ds34pad[0].status & 0xFF) | (ds34pad[1].status & 0xFF) << 8 | \
++                      (u32)prism_st_rec[0] << 16 | (u32)prism_st_rec[1] << 24, \
 +                      prism_pd_live[1] = prism_rx_n, prism_pd_live[2] = prism_rx_err)
 +extern volatile u8 prism_rx_ok[]; // OPL for Prism (p6, pademu.c): this pad has delivered a report
 +static volatile u8 prism_seen[MAX_PADS]; // z4: a report has arrived
 +static void prism_rx_start(int pad);
++// OPL for Prism (rx watchdog, 12-08): see apply_prism.py "RX WATCHDOG"
++static UsbEndpointDescriptor *prism_in_ep[MAX_PADS]; // the IN endpoint, to reopen it
++static volatile u8 prism_rx_gen[MAX_PADS];           // generation of the read in flight
++static u8 prism_wd_age[MAX_PADS], prism_wd_try[MAX_PADS];
++static int prism_wd_tid = -1;
  
  int usb_probe(int devId);
  int usb_connect(int devId);
-@@ -71,6 +84,62 @@ static int LEDRumble(u8 *led, u8 lrum, u8 rrum, int pad);
+@@ -62,6 +83,19 @@ int usb_disconnect(int devId);
+ 
+ static void usb_release(int pad);
+ static void usb_config_set(int result, int count, void *arg);
++// OPL for Prism (cfgif): outcome bits in the pad's status (the record's st byte)
++#define PRISM_CFG_SENT 0x10   // the pad answered 0: SET_CONFIGURATION sent
++#define PRISM_CFG_HAD 0x20    // the pad answered configured: no SET (the 12-02 path)
++#define PRISM_CFG_GETERR 0x40 // GET_CONFIGURATION failed: the 12-02 path
++#define PRISM_CFG_SETERR 0x80 // SET_CONFIGURATION failed
++static u8 prism_cfg_now[MAX_PADS][4] __attribute((aligned(4)));
++static u8 prism_cfg_val[MAX_PADS];
++static void prism_cfg_got(int result, int count, void *arg);
++// OPL for Prism (heal): consecutive failed reads, 100 ms ticks since the last good read, probe in
++// flight (1 GET, 2 SET), ticks before the next probe, and probes << 4 | last outcome (the record's st bits 16-31)
++static volatile u8 prism_st_fail[MAX_PADS], prism_st_quiet[MAX_PADS], prism_st_probe[MAX_PADS], prism_st_wait[MAX_PADS];
++static volatile u8 prism_st_rec[MAX_PADS];
++static void prism_heal_probe(int pad);
+ 
+ UsbDriver usb_driver = {NULL, NULL, "ds34usb", usb_probe, usb_connect, usb_disconnect};
+ 
+@@ -71,6 +105,91 @@ static int LEDRumble(u8 *led, u8 lrum, u8 rrum, int pad);
  
  ds34usb_device ds34pad[MAX_PADS];
  
++// OPL for Prism (ps2): "PRISMPS2", 28 bytes, little-endian. +8 self (its IOP address); +12+4*pad: bit 0 PS held,
++// bit 1 a valid report from a running DS4, bits 8..15 Select L3 R3 Start Up Right Down Left, bits 16..23 L2 R2 L1 R1
++// Tri Cir Cro Squ (pressed = 1), bits 26..31 the report counter. 0 = no DS4.
++struct prism_ps_s {
++    char magic[8];
++    u32 self;
++    volatile u32 port[4];
++};
++static struct prism_ps_s prism_ps __attribute__((used, aligned(4))) =
++    {{'P', 'R', 'I', 'S', 'M', 'P', 'S', '2'}, (u32)&prism_ps, {0, 0, 0, 0}};
++
++static void prism_ps_report(int pad, int result, int bytes, const u8 *data)
++{
++    static const u8 dpad[9] = {0x10, 0x30, 0x20, 0x60, 0x40, 0xC0, 0x80, 0x90, 0};
++    u32 state = 0;
++    if ((unsigned int)pad >= 4)
++        return;
++    if (ds34pad[pad].type == DS4 && (ds34pad[pad].status & DS34USB_STATE_RUNNING) &&
++        result == USB_RC_OK && bytes == 64 && data[0] == 1) {
++        const struct ds4report *r = (const struct ds4report *)data;
++        u32 lo = (r->Dpad > 8 ? 0 : dpad[r->Dpad]) | r->Share | r->L3 << 1 | r->R3 << 2 | r->Option << 3;
++        u32 hi = r->L2 | r->R2 << 1 | r->L1 << 2 | r->R1 << 3 | r->Triangle << 4 | r->Circle << 5 | r->Cross << 6 |
++                 r->Square << 7;
++        state = 2u | (data[7] & 1u) | lo << 8 | hi << 16 | (u32)(data[7] & 0xFC) << 24;
++    }
++    prism_ps.port[pad] = state;
++}
++
++
 +// OPL for Prism: the PS2 games' own USB devices (the PS3 emulator's classifier list: EyeToy, Buzz!, wheels, GunCon,
 +// headsets, ...): PADEMU leaves them to the game
 +static int prism_native_ps2_usb(u16 vid, u16 pid)
@@ -410,7 +543,7 @@ index 96f180f..b29d2f6 100644
  int usb_probe(int devId)
  {
      UsbDeviceDescriptor *device = NULL;
-@@ -90,6 +159,10 @@ int usb_probe(int devId)
+@@ -90,6 +209,10 @@ int usb_probe(int devId)
      if (device->idVendor == DS34_VID && (device->idProduct == DS3_PID || device->idProduct == DS4_PID || device->idProduct == DS4_PID_SLIM))
          return 1;
  
@@ -421,15 +554,19 @@ index 96f180f..b29d2f6 100644
      return 0;
  }
  
-@@ -116,6 +189,7 @@ int usb_connect(int devId)
+@@ -115,7 +238,11 @@ int usb_connect(int devId)
+ 
      PollSema(ds34pad[pad].sema);
  
++    prism_ps.port[pad] = 0; // new device: never inherit PS held
      ds34pad[pad].devId = devId;
 +    prism_rx_ok[pad] = 0; // OPL for Prism (p6): a new device, no report yet
++    prism_in_ep[pad] = NULL, prism_wd_age[pad] = 0, prism_wd_try[pad] = 0; // rx watchdog
++    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0, prism_st_probe[pad] = 0, prism_st_wait[pad] = 0, prism_st_rec[pad] = 0; // heal
  
      ds34pad[pad].status = DS34USB_STATE_AUTHORIZED;
  
-@@ -134,6 +208,17 @@ int usb_connect(int devId)
+@@ -134,6 +261,17 @@ int usb_connect(int devId)
      } else if (device->idProduct == ROCK_BAND_PS3_PID) {
          ds34pad[pad].type = GUITAR_RB;
          epCount = interface->bNumEndpoints - 1;
@@ -440,14 +577,14 @@ index 96f180f..b29d2f6 100644
 +        ds34pad[pad].type = GAMEPAD_PS3;
 +        prism_ps3_hid(devId, device, &in, &out);
 +        if (in)
-+            ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, in);
++            ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, in), prism_in_ep[pad] = in;
 +        if (out)
 +            ds34pad[pad].outEndp = UsbOpenEndpointAligned(devId, out);
 +        epCount = 0;
      } else {
          ds34pad[pad].type = DS4;
          epCount = 20; // ds4 v2 returns interface->bNumEndpoints as 0
-@@ -141,6 +226,7 @@ int usb_connect(int devId)
+@@ -141,10 +279,11 @@ int usb_connect(int devId)
  
      endpoint = (UsbEndpointDescriptor *)UsbGetDeviceStaticDescriptor(devId, NULL, USB_DT_ENDPOINT);
  
@@ -455,7 +592,12 @@ index 96f180f..b29d2f6 100644
      do {
          if (endpoint->bmAttributes == USB_ENDPOINT_XFER_INT) {
              if ((endpoint->bEndpointAddress & USB_ENDPOINT_DIR_MASK) == USB_DIR_IN && ds34pad[pad].interruptEndp < 0) {
-@@ -157,14 +243,17 @@ int usb_connect(int devId)
+-                ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, endpoint);
++                ds34pad[pad].interruptEndp = UsbOpenEndpointAligned(devId, endpoint), prism_in_ep[pad] = endpoint;
+                 DPRINTF("DS34USB: register Event endpoint id =%i addr=%02X packetSize=%i\n", ds34pad[pad].interruptEndp, endpoint->bEndpointAddress, (unsigned short int)endpoint->wMaxPacketSizeHB << 8 | endpoint->wMaxPacketSizeLB);
+             }
+             if ((endpoint->bEndpointAddress & USB_ENDPOINT_DIR_MASK) == USB_DIR_OUT && ds34pad[pad].outEndp < 0) {
+@@ -157,14 +296,22 @@ int usb_connect(int devId)
  
      } while (epCount--);
  
@@ -469,31 +611,75 @@ index 96f180f..b29d2f6 100644
      ds34pad[pad].status |= DS34USB_STATE_CONNECTED;
  
 -    UsbSetDeviceConfiguration(ds34pad[pad].controlEndp, config->bConfigurationValue, usb_config_set, (void *)pad);
-+    // OPL for Prism: no SET_CONFIGURATION. The PS3 configures a USB pad before it passes it to the PS2 side,
-+    // and this request from the PS2 side hung the game on the E01 (12-02 bisect z4 / w3)
-+    usb_config_set(0, 0, (void *)pad);
++    // OPL for Prism (cfgif, E01 test): ask the pad its configuration; SET_CONFIGURATION only if it answers 0
++    // (12-02: SET to a pad the PS3 had configured hung the game on the E01)
++    prism_cfg_val[pad] = config->bConfigurationValue;
++    prism_cfg_now[pad][0] = 0xFF;
++    if (sceUsbdGetConfiguration(ds34pad[pad].controlEndp, prism_cfg_now[pad], prism_cfg_got, (void *)pad) != USB_RC_OK) {
++        ds34pad[pad].status |= PRISM_CFG_GETERR;
++        usb_config_set(0, 0, (void *)pad);
++    }
      SignalSema(ds34pad[pad].sema);
  
      return 0;
-@@ -202,6 +291,8 @@ static void usb_release(int pad)
+@@ -202,6 +349,11 @@ static void usb_release(int pad)
      ds34pad[pad].outEndp = -1;
      ds34pad[pad].devId = -1;
      ds34pad[pad].status = DS34USB_STATE_DISCONNECTED;
++    prism_ps.port[pad] = 0; // disconnect and reset
 +    prism_rx_busy[pad] = 0; // OPL for Prism (z3)
++    prism_in_ep[pad] = NULL; // rx watchdog
++    prism_rx_gen[pad]++;
 +    prism_tx_busy[pad] = 0;
  
      SignalSema(ds34pad[pad].sema);
  }
-@@ -223,6 +314,8 @@ static void usb_cmd_cb(int resultCode, int bytes, void *arg)
+@@ -223,11 +375,44 @@ static void usb_cmd_cb(int resultCode, int bytes, void *arg)
  {
      int pad = (int)arg;
  
 +    prism_tx_busy[pad] = 0; // OPL for Prism (z3)
++    if (pad < 2)
++        PRISM_PP_RC(4 + pad, resultCode);
 +
      // DPRINTF("DS34USB: usb_cmd_cb: res %d, bytes %d, arg %p \n", resultCode, bytes, arg);
  
      SignalSema(ds34pad[pad].cmd_sema);
-@@ -243,15 +336,17 @@ static void usb_config_set(int result, int count, void *arg)
+ }
+ 
++// OPL for Prism (cfgif): SET_CONFIGURATION's answer, then the usual configure step
++static void prism_cfg_done(int result, int count, void *arg)
++{
++    int pad = (int)arg;
++
++    if (!(ds34pad[pad].status & DS34USB_STATE_CONNECTED))
++        return; // unplugged meanwhile
++    if (result != USB_RC_OK)
++        ds34pad[pad].status |= PRISM_CFG_SETERR;
++    usb_config_set(result, count, arg);
++}
++
++static void prism_cfg_got(int result, int count, void *arg)
++{
++    int pad = (int)arg;
++
++    if (!(ds34pad[pad].status & DS34USB_STATE_CONNECTED))
++        return; // unplugged meanwhile
++    if (result == USB_RC_OK && count >= 1 && prism_cfg_now[pad][0] == 0) {
++        ds34pad[pad].status |= PRISM_CFG_SENT;
++        PRISM_LIVE();
++        if (sceUsbdSetConfiguration(ds34pad[pad].controlEndp, prism_cfg_val[pad], prism_cfg_done, arg) == USB_RC_OK)
++            return;
++        ds34pad[pad].status |= PRISM_CFG_SETERR;
++    } else
++        ds34pad[pad].status |= (result == USB_RC_OK && count >= 1) ? PRISM_CFG_HAD : PRISM_CFG_GETERR;
++    usb_config_set(result, count, arg);
++}
++
+ static void usb_config_set(int result, int count, void *arg)
+ {
+     int pad = (int)arg;
+@@ -243,15 +428,17 @@ static void usb_config_set(int result, int count, void *arg)
          led[0] = led_patterns[pad][1];
          led[3] = 0;
      } else if (ds34pad[pad].type == DS4) {
@@ -514,7 +700,7 @@ index 96f180f..b29d2f6 100644
  
      SignalSema(ds34pad[pad].sema);
  }
-@@ -271,6 +366,11 @@ static void DS3USB_init(int pad)
+@@ -271,6 +458,11 @@ static void DS3USB_init(int pad)
  static void readReport(u8 *data, int pad_idx)
  {
      ds34usb_device *pad = &ds34pad[pad_idx];
@@ -526,7 +712,7 @@ index 96f180f..b29d2f6 100644
      if (pad->type == GUITAR_GH || pad->type == GUITAR_RB) {
          struct ds3guitarreport *report;
  
-@@ -365,11 +465,12 @@ static void readReport(u8 *data, int pad_idx)
+@@ -365,11 +557,12 @@ static void readReport(u8 *data, int pad_idx)
  
  static int LEDRumble(u8 *led, u8 lrum, u8 rrum, int pad)
  {
@@ -541,24 +727,35 @@ index 96f180f..b29d2f6 100644
  
      if (ds34pad[pad].type == DS3) {
          mips_memcpy(usb_buf, output_01_report, sizeof(output_01_report));
-@@ -449,36 +550,64 @@ void ds34usb_set_rumble(u8 lrum, u8 rrum, int port)
+@@ -449,36 +642,150 @@ void ds34usb_set_rumble(u8 lrum, u8 rrum, int port)
      SignalSema(ds34pad[port].sema);
  }
  
 -int ds34usb_get_data(u8 *dst, int size, int port)
 +static void prism_rx_cb(int resultCode, int bytes, void *arg)
- {
--    int ret = 0;
-+    int pad = (int)arg;
- 
--    WaitSema(ds34pad[port].sema);
++{
++    int pad = (int)arg & 0xFF;
++
++    if (pad >= MAX_PADS || (((int)arg >> 8) & 0xFF) != prism_rx_gen[pad]) // rx watchdog: a cancelled read
++        return;
++    prism_ps_report(pad, resultCode, bytes, prism_rx_buf[pad]);
++
++    if (resultCode == USB_RC_OK) // OPL for Prism (heal): a good read; count the failed ones in a row
++        prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;
++    else if (prism_st_fail[pad] < 255)
++        prism_st_fail[pad]++;
 +    if (resultCode == USB_RC_OK) { // OPL for Prism (p5, p6)
 +        prism_rx_n++;
++        if (pad < 2)
++            prism_pd_pp[pad]++;
 +        if (bytes > 0 && pad < MAX_PADS)
 +            prism_rx_ok[pad] = 1;
 +    }
-+    else
++    else {
 +        prism_rx_err = ((prism_rx_err + 1) & 0xFFFF) | ((u32)resultCode << 16);
++        if (pad < 2)
++            PRISM_PP_RC(2 + pad, resultCode);
++    }
 +    PRISM_LIVE(); // OPL for Prism (p7)
 +    if (resultCode == USB_RC_OK && bytes > 0) {
 +        readReport(prism_rx_buf[pad], pad);
@@ -573,38 +770,113 @@ index 96f180f..b29d2f6 100644
 +    if (resultCode == USB_RC_OK && ds34pad[pad].interruptEndp >= 0) // z4: keep reading (stops on an error)
 +        prism_rx_start(pad);
 +}
++
++// OPL for Prism (heal): record an outcome, wait before the next probe
++static void prism_heal_note(int pad, int code, int wait)
+ {
+-    int ret = 0;
++    prism_st_rec[pad] = (prism_st_rec[pad] & 0xF0) | code;
++    prism_st_wait[pad] = wait;
++    PRISM_LIVE();
++}
+ 
+-    WaitSema(ds34pad[port].sema);
++static int prism_heal_wait(int pad)
++{
++    int w = (prism_st_rec[pad] >> 4) * 20;
  
 -    PollSema(ds34pad[port].sema);
-+static void prism_rx_start(int pad)
++    return w > 250 ? 250 : w;
++}
++
++// a callback for a pad that was unplugged meanwhile (its slot may hold another device now)
++static int prism_heal_stale(int pad, void *arg)
 +{
-+    if (prism_rx_busy[pad] || ds34pad[pad].interruptEndp < 0)
++    return pad >= MAX_PADS || ds34pad[pad].devId != ((int)arg >> 8) || !(ds34pad[pad].status & DS34USB_STATE_RUNNING);
++}
++
++static void prism_heal_set(int result, int count, void *arg)
++{
++    int pad = (int)arg & 0xFF;
++
++    (void)count;
++    if (prism_heal_stale(pad, arg))
 +        return;
-+    prism_rx_busy[pad] = 1;
-+    if (UsbInterruptTransfer(ds34pad[pad].interruptEndp, prism_rx_buf[pad], MAX_BUFFER_SIZE, prism_rx_cb, (void *)pad)
-+        != USB_RC_OK)
-+        prism_rx_busy[pad] = 0;
++    prism_st_probe[pad] = 0;
++    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;
++    if (result == USB_RC_OK)
++        prism_heal_note(pad, 2, 5);
++    else
++        prism_heal_note(pad, 3, prism_heal_wait(pad));
 +}
  
 -    ret = UsbInterruptTransfer(ds34pad[port].interruptEndp, usb_buf, MAX_BUFFER_SIZE, usb_data_cb, (void *)port);
-+// OPL for Prism (z3): never waits. Starts the next report read if none is running, returns the latest report, and
-+// sends an LED / rumble change without waiting for it
-+int ds34usb_get_data(u8 *dst, int size, int port)
++static void prism_heal_got(int result, int count, void *arg)
 +{
-+    int ret;
++    int pad = (int)arg & 0xFF;
++
++    if (prism_heal_stale(pad, arg))
++        return;
++    if (result == USB_RC_OK && count >= 1 && prism_cfg_now[pad][0] == 0) {
++        prism_st_probe[pad] = 2;
++        prism_heal_note(pad, 1, 0);
++        if (sceUsbdSetConfiguration(ds34pad[pad].controlEndp, prism_cfg_val[pad], prism_heal_set, arg) == USB_RC_OK)
++            return;
++        prism_st_probe[pad] = 0;
++        prism_heal_note(pad, 3, prism_heal_wait(pad));
++        return;
++    }
++    prism_st_probe[pad] = 0;
++    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;
++    prism_heal_note(pad, result == USB_RC_NORESPONSE ? 5 : result != USB_RC_OK || count < 1 ? 7 : 4, prism_heal_wait(pad));
++}
  
 -    if (ret == USB_RC_OK) {
 -        TransferWait(ds34pad[port].sema);
 -        if (!usb_resulCode)
 -            readReport(usb_buf, port);
-+    WaitSema(ds34pad[port].sema);
++// called by the watchdog with the pad's sema held
++static void prism_heal_probe(int pad)
++{
++    prism_st_fail[pad] = 0, prism_st_quiet[pad] = 0;
++    if ((prism_st_rec[pad] & 0xF0) != 0xF0)
++        prism_st_rec[pad] += 0x10;
++    prism_st_probe[pad] = 1;
++    prism_cfg_now[pad][0] = 0xFF;
++    if (sceUsbdGetConfiguration(ds34pad[pad].controlEndp, prism_cfg_now[pad], prism_heal_got,
++                                (void *)(pad | ds34pad[pad].devId << 8)) != USB_RC_OK) {
++        prism_st_probe[pad] = 0;
++        prism_heal_note(pad, 6, prism_heal_wait(pad));
++    }
++}
  
 -        usb_resulCode = 1;
 -    } else {
 -        DPRINTF("DS34USB: ds34usb_get_data usb transfer error %d\n", ret);
++static void prism_rx_start(int pad)
++{
++    if (prism_rx_busy[pad] || ds34pad[pad].interruptEndp < 0)
++        return;
++    prism_rx_busy[pad] = 1;
++    if (UsbInterruptTransfer(ds34pad[pad].interruptEndp, prism_rx_buf[pad], MAX_BUFFER_SIZE, prism_rx_cb, (void *)(pad | prism_rx_gen[pad] << 8))
++        != USB_RC_OK) {
++        prism_rx_busy[pad] = 0;
++        prism_ps.port[pad] = 0; // submission failed: no valid current report
++    }
++}
++
++// OPL for Prism (z3): never waits. Starts the next report read if none is running, returns the latest report, and
++// sends an LED / rumble change without waiting for it
++int ds34usb_get_data(u8 *dst, int size, int port)
++{
++    int ret;
++
++    WaitSema(ds34pad[port].sema);
++
 +    if (!prism_rx_busy[port] && ds34pad[port].interruptEndp >= 0) {
 +        prism_rx_busy[port] = 1;
 +        if (UsbInterruptTransfer(ds34pad[port].interruptEndp, prism_rx_buf[port], MAX_BUFFER_SIZE, prism_rx_cb,
-+                                 (void *)port) != USB_RC_OK)
++                                 (void *)(port | prism_rx_gen[port] << 8)) != USB_RC_OK)
 +            prism_rx_busy[port] = 0;
      }
  
@@ -625,7 +897,59 @@ index 96f180f..b29d2f6 100644
          ds34pad[port].update_rum = 0;
      }
  
-@@ -547,6 +676,7 @@ int ds34usb_init(u8 pads, u8 options)
+@@ -529,11 +836,51 @@ int ds34usb_get_model(int port)
+     return ret;
+ }
+ 
++// OPL for Prism (re-arm, 12-09; replaces the 12-08 close / reopen watchdog): never close a pipe while pads run
++// (gxemu frees a closed pipe's shadow ED with no frame wait). A running pad with no read in flight (its last read
++// failed) gets a new one, at most every 100 ms
++static void prism_wd_thread(void *arg)
++{
++    int pad;
++
++    (void)arg;
++    while (1) {
++        DelayThread(100 * 1000);
++        for (pad = 0; pad < MAX_PADS; pad++) {
++            // OPL for Prism (heal): 12 failed reads in a row (~200 ms of rc 5 while the game polls), no good read for
++            // 0.5 s with failed ones, or none for 1 s at all (a read that never completes): ask the pad
++            // GET_CONFIGURATION; 0 -> SET_CONFIGURATION again (what a replug did, run hf9)
++            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_st_probe[pad]) {
++                if (prism_st_quiet[pad] < 255)
++                    prism_st_quiet[pad]++;
++                if (prism_st_wait[pad])
++                    prism_st_wait[pad]--;
++                else if (prism_st_fail[pad] >= 12 || prism_st_quiet[pad] >= (prism_st_fail[pad] ? 5 : 10)) {
++                    WaitSema(ds34pad[pad].sema);
++                    if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && !prism_st_probe[pad])
++                        prism_heal_probe(pad);
++                    SignalSema(ds34pad[pad].sema);
++                }
++            }
++            if (!(ds34pad[pad].status & DS34USB_STATE_RUNNING) || ds34pad[pad].interruptEndp < 0 || prism_rx_busy[pad])
++                continue;
++            WaitSema(ds34pad[pad].sema);
++            if ((ds34pad[pad].status & DS34USB_STATE_RUNNING) && ds34pad[pad].interruptEndp >= 0 && !prism_rx_busy[pad]) {
++                if (pad < 2)
++                    prism_pd_pp[6 + pad]++;
++                prism_rx_start(pad); // OPL for Prism (re-arm)
++            }
++            SignalSema(ds34pad[pad].sema);
++        }
++    }
++}
++
+ int ds34usb_init(u8 pads, u8 options)
+ {
+     int pad;
+ 
+     for (pad = 0; pad < MAX_PADS; pad++) {
++        prism_ps.port[pad] = 0; // init (including re-init)
+         ds34pad[pad].status = 0;
+         ds34pad[pad].devId = -1;
+         ds34pad[pad].oldled[0] = 0;
+@@ -547,6 +894,7 @@ int ds34usb_init(u8 pads, u8 options)
          ds34pad[pad].cmd_sema = -1;
          ds34pad[pad].controlEndp = -1;
          ds34pad[pad].interruptEndp = -1;
@@ -633,6 +957,26 @@ index 96f180f..b29d2f6 100644
          ds34pad[pad].enabled = (pads >> pad) & 1;
          ds34pad[pad].type = 0;
  
+@@ -566,6 +914,19 @@ int ds34usb_init(u8 pads, u8 options)
+         }
+     }
+ 
++    if (prism_wd_tid < 0) { // OPL for Prism: the rx watchdog thread, once
++        iop_thread_t t;
++
++        t.attr = TH_C;
++        t.option = 0;
++        t.thread = prism_wd_thread;
++        t.stacksize = 0x800;
++        t.priority = 0x60;
++        prism_wd_tid = CreateThread(&t);
++        if (prism_wd_tid >= 0)
++            StartThread(prism_wd_tid, NULL);
++    }
++
+     if (UsbRegisterDriver(&usb_driver) != USB_RC_OK) {
+         DPRINTF("DS34USB: Error registering USB devices\n");
+         return 0;
 diff --git a/modules/pademu/ds34usb.h b/modules/pademu/ds34usb.h
 index 8bbc965..fb559f5 100644
 --- a/modules/pademu/ds34usb.h
@@ -645,11 +989,24 @@ index 8bbc965..fb559f5 100644
  
  #define MODEL_GUITAR 1
  #define MODEL_PS2    3
+diff --git a/modules/pademu/imports.lst b/modules/pademu/imports.lst
+index 114a009..d37c910 100644
+--- a/modules/pademu/imports.lst
++++ b/modules/pademu/imports.lst
+@@ -14,6 +14,8 @@ I_iSignalSema
+ thsemap_IMPORTS_end
+ 
+ thbase_IMPORTS_start
++I_CreateThread
++I_StartThread
+ I_DelayThread
+ I_SetAlarm
+ I_CancelAlarm
 diff --git a/modules/pademu/pademu.c b/modules/pademu/pademu.c
-index 0c304e1..dcdbe59 100644
+index 0c304e1..58b4882 100644
 --- a/modules/pademu/pademu.c
 +++ b/modules/pademu/pademu.c
-@@ -243,7 +243,193 @@ static void hookSio2man51_2(sio2_transfer_data_t *sd)
+@@ -243,7 +243,195 @@ static void hookSio2man51_2(sio2_transfer_data_t *sd)
      pademu_hookSio2man(sd, pSio2man51[1]);
  }
  
@@ -751,9 +1108,11 @@ index 0c304e1..dcdbe59 100644
 +    u32 cur;                  // the call in flight: regdata[0] | regdata[1] << 8 | in[1] << 16 | in_size << 24
 +    u32 st;                   // PAD_GET_STATUS(0) | PAD_GET_STATUS(1) << 8 at the last pad transfer
 +    u32 rx, rxerr;            // DS4 report callbacks; failed ones (count | last result code << 16)
++    u32 pp[8];                // OPL for Prism (re-arm, 12-09): per pad rx[2], err[2], tx[2], rearm[2]
 +};
 +struct prism_pd_s prism_pd __attribute__((used)) = {{'P', 'R', 'I', 'S', 'M', 'P', 'D', '1'}};
 +volatile u32 prism_rx_n, prism_rx_err; // ds34usb.c counts them (the BT build has no ds34usb: they stay 0)
++u32 *const prism_pd_pp = prism_pd.pp; // OPL for Prism (re-arm, 12-09): written by ds34usb.c
 +u32 *const prism_pd_live = &prism_pd.st; // OPL for Prism (p7): st, rx, rxerr, written by ds34usb.c's callbacks
 +volatile u8 prism_rx_ok[MAX_PORTS]; // OPL for Prism (p6): ds34usb.c sets a pad's flag at its first good report
 +#ifdef USB
@@ -843,7 +1202,7 @@ index 0c304e1..dcdbe59 100644
  {
      register u32 ctrl, port1, port2;
  
-@@ -255,20 +441,24 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
+@@ -255,20 +443,24 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
          if (td->port_ctrl2[port1] == 0x00030064 && td->in[0] == 0x21 && mtap_enabled) {
              sio2proc = pademu_mtap;
          } else if (td->in[0] == 0x01) {
@@ -873,7 +1232,7 @@ index 0c304e1..dcdbe59 100644
                              for (ctrl = 5; ctrl < td->in_size - 3; ctrl++) {
                                  if (td->in[ctrl] == 0x01 && (td->in[ctrl + 1] & 0xF0) == 0x40 && td->in[ctrl + 2] == 0x00) {
                                      if (ctrl != 5 && ctrl != 9 && ctrl != 21)
-@@ -278,12 +468,15 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
+@@ -278,12 +470,15 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
                                  }
                              }
                              if (ctrl + 3 == td->in_size) {
@@ -891,7 +1250,7 @@ index 0c304e1..dcdbe59 100644
                          sio2proc = pademu;
                      }
                  }
-@@ -293,7 +486,7 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
+@@ -293,7 +488,7 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
                          sio2proc = pademu;
                      }
                  } else {
@@ -900,7 +1259,7 @@ index 0c304e1..dcdbe59 100644
                          sio2proc = pademu;
                      }
                  }
-@@ -301,7 +494,9 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
+@@ -301,7 +496,9 @@ void pademu_hookSio2man(sio2_transfer_data_t *td, Sio2McProc sio2proc)
          }
      }
  
@@ -910,7 +1269,7 @@ index 0c304e1..dcdbe59 100644
  }
  
  void pademu_setup(u8 ports, u8 vib)
-@@ -346,6 +541,7 @@ void pademu(sio2_transfer_data_t *td)
+@@ -346,6 +543,7 @@ void pademu(sio2_transfer_data_t *td)
      port1 = td->regdata[0] & 0x03;
      port2 = td->regdata[1] & 0x03;
  
@@ -918,7 +1277,7 @@ index 0c304e1..dcdbe59 100644
      td->stat6c = 0x1100; //?
      td->stat70 = 0x0F;   //?
  
-@@ -381,12 +577,12 @@ void pademu(sio2_transfer_data_t *td)
+@@ -381,12 +579,12 @@ void pademu(sio2_transfer_data_t *td)
                  cmd_size = td->in_size - cmd_size;
              }
          } else {
@@ -933,7 +1292,7 @@ index 0c304e1..dcdbe59 100644
                      pademu_cmd(1, (u8 *)&td->in[cmd_size], (u8 *)&td->out[cmd_size], td->in_size - cmd_size);
                  }
              } else { // emulating only port 1
-@@ -421,6 +617,11 @@ void pademu_cmd(int port, u8 *in, u8 *out, u8 out_size)
+@@ -421,6 +619,11 @@ void pademu_cmd(int port, u8 *in, u8 *out, u8 out_size)
          pad[port].rrum = 2;
          return;
      }
@@ -945,7 +1304,7 @@ index 0c304e1..dcdbe59 100644
  
      out[0] = 0xFF;
      out[1] = CONFIG_MODE;
-@@ -456,6 +657,7 @@ void pademu_cmd(int port, u8 *in, u8 *out, u8 out_size)
+@@ -456,6 +659,7 @@ void pademu_cmd(int port, u8 *in, u8 *out, u8 out_size)
                  }
              }
  
@@ -954,7 +1313,7 @@ index 0c304e1..dcdbe59 100644
  
              if (pad[port].mode_lock == 0) { // mode unlocked
 diff --git a/src/bdmsupport.c b/src/bdmsupport.c
-index 0cbb482..870369c 100644
+index 0cbb482..d53a6bd 100644
 --- a/src/bdmsupport.c
 +++ b/src/bdmsupport.c
 @@ -33,12 +33,29 @@ void bdmInitDevicesData();
@@ -987,18 +1346,19 @@ index 0cbb482..870369c 100644
          if (gBDMPrefix[0] != '\0')
              sprintf(path, "mass%d:%s/%s", i, gBDMPrefix, name);
          else
-@@ -124,6 +141,10 @@ void bdmLoadModules(void)
+@@ -124,6 +141,11 @@ void bdmLoadModules(void)
      LOG("[USBMASS_BD]:\n");
      sysLoadModuleBuffer(&usbmass_bd_irx, size_usbmass_bd_irx, 0, NULL);
  
 +    // OPL for Prism: the card in Prism's reader (connects only on Prism's OPL disc with the helper ready)
 +    LOG("[PRISM_BD]:\n");
-+    sysLoadModuleBuffer(&prism_bd_irx, size_prism_bd_irx, 0, NULL);
++    // not resident = no ready header: the OPL helper is not mapped, or the card is not ready (or not Prism's disc)
++    gPrismCardMissing = (sysLoadModuleBuffer(&prism_bd_irx, size_prism_bd_irx, 0, NULL) != 0);
 +
      // Load Optional Block Device drivers
      ioPutRequest(IO_CUSTOM_SIMPLEACTION, &bdmLoadBlockDeviceModules);
  
-@@ -189,6 +210,9 @@ static int bdmNeedsUpdate(item_list_t *itemList)
+@@ -189,6 +211,9 @@ static int bdmNeedsUpdate(item_list_t *itemList)
              case BDM_TYPE_ATA:
                  deviceEnabled = gEnableBdmHDD;
                  break;
@@ -1008,7 +1368,7 @@ index 0cbb482..870369c 100644
              default:
                  deviceEnabled = 0;
                  break;
-@@ -247,7 +271,8 @@ static int bdmNeedsUpdate(item_list_t *itemList)
+@@ -247,7 +272,8 @@ static int bdmNeedsUpdate(item_list_t *itemList)
              pDeviceData->LanguagesLoaded = 1;
      }
  
@@ -1018,7 +1378,7 @@ index 0cbb482..870369c 100644
  
      return result;
  }
-@@ -256,7 +281,9 @@ static int bdmUpdateGameList(item_list_t *itemList)
+@@ -256,7 +282,9 @@ static int bdmUpdateGameList(item_list_t *itemList)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
  
@@ -1028,7 +1388,7 @@ index 0cbb482..870369c 100644
      return pDeviceData->bdmGameCount;
  }
  
-@@ -299,6 +326,8 @@ static void bdmDeleteGame(item_list_t *itemList, int id)
+@@ -299,6 +327,8 @@ static void bdmDeleteGame(item_list_t *itemList, int id)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
  
@@ -1037,7 +1397,7 @@ index 0cbb482..870369c 100644
      sbDelete(&pDeviceData->bdmGames, pDeviceData->bdmPrefix, "/", pDeviceData->bdmGameCount, id);
      pDeviceData->bdmULSizePrev = -2;
      pDeviceData->ForceRefresh = 1;
-@@ -308,11 +337,47 @@ static void bdmRenameGame(item_list_t *itemList, int id, char *newName)
+@@ -308,11 +338,47 @@ static void bdmRenameGame(item_list_t *itemList, int id, char *newName)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
  
@@ -1085,7 +1445,7 @@ index 0cbb482..870369c 100644
  void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
  {
      int i, fd, iop_fd, index, compatmask = 0;
-@@ -345,7 +410,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -345,7 +411,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      for (vmc_id = 0; vmc_id < 2; vmc_id++) {
          memset(&bdm_vmc_infos, 0, sizeof(bdm_vmc_infos_t));
          configGetVMC(configSet, vmc_name, sizeof(vmc_name), vmc_id);
@@ -1094,7 +1454,7 @@ index 0cbb482..870369c 100644
              have_error = 1;
              int vmcSizeInMb = sysCheckVMC(pDeviceData->bdmPrefix, "/", vmc_name, 0, &vmc_superblock);
              if (vmcSizeInMb > 0) {
-@@ -422,6 +487,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -422,6 +488,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      }
  
      compatmask = sbPrepare(game, configSet, irx_size, irx, &index);
@@ -1103,7 +1463,7 @@ index 0cbb482..870369c 100644
      settings = (struct cdvdman_settings_bdm *)((u8 *)irx + index);
      if (settings == NULL)
          return;
-@@ -430,6 +497,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -430,6 +498,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      memset(&settings->frags[0], 0, sizeof(bd_fragment_t) * BDM_MAX_FRAGS);
  #pragma GCC diagnostic pop
      u8 iTotalFragCount = 0;
@@ -1111,7 +1471,7 @@ index 0cbb482..870369c 100644
  
      //
      // Add ISO as fragfile[0] to fragment list
-@@ -457,10 +525,36 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -457,10 +526,36 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
              guiMsgBox(_l(_STR_ERR_FRAGMENTED), 0, NULL);
              return;
          }
@@ -1149,7 +1509,7 @@ index 0cbb482..870369c 100644
  
          if ((gPS2Logo) && (i == 0))
              EnablePS2Logo = CheckPS2Logo(fd, 0);
-@@ -486,6 +580,16 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -486,6 +581,16 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
          default: // Raw ISO9660 disc image; one part.
              layer1_part = 0;
              layer1_offset = layer1_start;
@@ -1166,7 +1526,7 @@ index 0cbb482..870369c 100644
      }
  
      if (sbProbeISO9660(partname, game, layer1_offset) != 0) {
-@@ -570,6 +674,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -570,6 +675,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      } else if (!strcmp(bdmCurrentDriver, "sdc") && strlen(bdmCurrentDriver) == 3) {
          settings->common.fakemodule_flags |= 0;
          sysLaunchLoaderElf(filename, "BDM_M4S_MODE", irx_size, irx, size_mcemu_irx, bdm_mcemu_irx, EnablePS2Logo, compatmask);
@@ -1175,7 +1535,7 @@ index 0cbb482..870369c 100644
      } else if (!strcmp(bdmCurrentDriver, "ata") && strlen(bdmCurrentDriver) == 3) {
          settings->common.fakemodule_flags |= FAKE_MODULE_FLAG_DEV9;
          settings->common.fakemodule_flags |= FAKE_MODULE_FLAG_ATAD;
-@@ -580,7 +686,18 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -580,7 +687,18 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
  static config_set_t *bdmGetConfig(item_list_t *itemList, int id)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
@@ -1195,7 +1555,7 @@ index 0cbb482..870369c 100644
  }
  
  static int bdmGetImage(item_list_t *itemList, char *folder, int isRelative, char *value, char *suffix, GSTEXTURE *resultTex, short psm)
-@@ -676,6 +793,8 @@ static void bdmShutdown(item_list_t *itemList)
+@@ -676,6 +794,8 @@ static void bdmShutdown(item_list_t *itemList)
  static int bdmCheckVMC(item_list_t *itemList, char *name, int createSize)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
@@ -1204,7 +1564,7 @@ index 0cbb482..870369c 100644
      return sysCheckVMC(pDeviceData->bdmPrefix, "/", name, createSize, NULL);
  }
  
-@@ -831,9 +950,16 @@ int bdmUpdateDeviceData(item_list_t *itemList)
+@@ -831,9 +951,16 @@ int bdmUpdateDeviceData(item_list_t *itemList)
          else if (!strcmp(pDeviceData->bdmDriver, "ata") && strlen(pDeviceData->bdmDriver) == 3) {
              pDeviceData->bdmDeviceType = BDM_TYPE_ATA;
              itemList->flags = MODE_FLAG_COMPAT_DMA;
@@ -1240,6 +1600,31 @@ index c9ac92d..788553e 100644
  };
  
  static int strToColor(const char *string, unsigned char *color)
+diff --git a/src/gui.c b/src/gui.c
+index 86de98d..b32b233 100644
+--- a/src/gui.c
++++ b/src/gui.c
+@@ -46,6 +46,7 @@ static int screenWidth;
+ static int screenHeight;
+ 
+ static int showPartPopup = 0;
++static int prismNoticeShown = 0; // OPL for Prism
+ static int showThmPopup;
+ static int showLngPopup;
+ 
+@@ -1596,6 +1597,12 @@ void guiMainLoop(void)
+ 
+         if (gFrameHook)
+             gFrameHook();
++
++        // OPL for Prism: say why the Prism card has no page, once a session (an IOP reset sets the flag again)
++        if (gPrismFromDisc && gPrismCardMissing && !prismNoticeShown) {
++            prismNoticeShown = 1;
++            guiMsgBox("Prism card not found: start OPL from Prism", 0, NULL);
++        }
+     }
+ }
+ 
 diff --git a/src/guigame.c b/src/guigame.c
 index 98b5a89..2786a9f 100644
 --- a/src/guigame.c
@@ -1290,10 +1675,28 @@ index 887362e..c728f75 100644
          } else if (menuID == GAME_PADEMU_SETTINGS) {
              guiGameShowPadEmuConfig(0);
 diff --git a/src/opl.c b/src/opl.c
-index 1efb932..0d2109f 100644
+index 1efb932..985c5b0 100644
 --- a/src/opl.c
 +++ b/src/opl.c
-@@ -840,6 +840,13 @@ static int tryAlternateDevice(int types)
+@@ -142,6 +142,9 @@ int gEnableBdmHDD;
+ int gAutosort;
+ int gAutoRefresh;
+ int gEnableNotifications;
++// OPL for Prism: started from a disc (Prism's OPL carrier), and the Prism card did not connect
++int gPrismFromDisc;
++volatile int gPrismCardMissing;
+ int gEnableArt;
+ int gWideScreen;
+ int gVMode; // 0 - Auto, 1 - PAL, 2 - NTSC
+@@ -166,6 +169,7 @@ int showCfgPopup;
+ #ifdef PADEMU
+ int gEnablePadEmu;
+ int gPadEmuSettings;
++int gPrismHeadset; // OPL for Prism: $PrismHeadset (prism_hs)
+ int gPadMacroSource;
+ int gPadMacroSettings;
+ #endif
+@@ -840,6 +844,13 @@ static int tryAlternateDevice(int types)
      int value;
      DIR *dir;
  
@@ -1307,7 +1710,7 @@ index 1efb932..0d2109f 100644
      getcwd(pwd, sizeof(pwd));
  
      // First, try the device that OPL booted from.
-@@ -1761,7 +1768,7 @@ static void setDefaults(void)
+@@ -1761,7 +1772,7 @@ static void setDefaults(void)
      gXSensitivity = 1;
      gYSensitivity = 1;
  
@@ -1316,7 +1719,7 @@ index 1efb932..0d2109f 100644
      gHDDStartMode = START_MODE_DISABLED;
      gETHStartMode = START_MODE_DISABLED;
      gAPPStartMode = START_MODE_DISABLED;
-@@ -1874,9 +1881,9 @@ static void miniInit(int mode)
+@@ -1874,9 +1885,9 @@ static void miniInit(int mode)
          bdmInitSemaphore();
  
          // Force load iLink & mx4sio modules.. we aren't using the gui so this is fine.
@@ -1329,7 +1732,7 @@ index 1efb932..0d2109f 100644
          bdmLoadModules();
  
      } else if (mode == HDD_MODE) {
-@@ -1888,7 +1895,7 @@ static void miniInit(int mode)
+@@ -1888,7 +1899,7 @@ static void miniInit(int mode)
  
      ret = configReadMulti(CONFIG_ALL);
      if (CONFIG_ALL & CONFIG_OPL) {
@@ -1338,11 +1741,12 @@ index 1efb932..0d2109f 100644
              if (mode == BDM_MODE)
                  ret = checkLoadConfigBDM(CONFIG_ALL);
              else if (mode == HDD_MODE)
-@@ -2028,6 +2035,129 @@ static void autoLaunchBDMGame(char *argv[])
+@@ -2028,9 +2039,135 @@ static void autoLaunchBDMGame(char *argv[])
      bdmLaunchGame(NULL, -1, configSet);
  }
  
 +// OPL for Prism: the game named in the disc's marker (launch= and startup=); 0 if none
++static char prismMissingMessage[96]; // survives until the GUI is ready
 +static int prismReadMarker(char *name, int nlen, char *startup, int slen)
 +{
 +    static u8 buf[2048] __attribute__((aligned(64)));
@@ -1389,7 +1793,7 @@ index 1efb932..0d2109f 100644
 +static void prismLaunchHeadless(const char *name, const char *startup, char *self)
 +{
 +    static const char *dirs[4] = {"PS2PRISM", "PS2ISO", "DVD", "CD"};
-+    static const char *exts[4] = {".iso", ".bin", ".iso.0", ".bin.0"};
++    static const char *exts[5] = {".iso", ".bin", ".iso.0", ".bin.0", ".zso"};
 +    char path[256], drv[8];
 +    struct stat st;
 +    int i, d = 0, dir, idx = 0, found = -1, tries, seen = 0;
@@ -1414,7 +1818,7 @@ index 1efb932..0d2109f 100644
 +            seen = 1;
 +            // G12 (11-30): <name>.iso in the four folders, then <name>.bin (a raw CD); split images (12-01): then
 +            // part 0 of a split set, <name>.iso.0 / <name>.bin.0
-+            for (d = 0; d < 16; d++) {
++            for (d = 0; d < 20; d++) {
 +                snprintf(path, sizeof(path), "mass%d:%s/%s%s", i, dirs[d % 4], name, exts[d / 4]);
 +                if (stat(path, &st) == 0) {
 +                    found = i;
@@ -1429,21 +1833,22 @@ index 1efb932..0d2109f 100644
 +    if (found < 0) {
 +        printf("OPL for Prism: %s is not on the Prism card: OPL's menu instead\n", name);
 +        if (self) {
-+            char *args[1] = {"prism-menu"};
-+            LoadExecPS2(self, 1, args);
++            char *args[3] = {"prism-menu", "prism-missing", (char *)name};
++            LoadExecPS2(self, 3, args);
 +        }
++        snprintf(prismMissingMessage, sizeof(prismMissingMessage), "%.63s not found on the card", name);
 +        return;
 +    }
 +    gAutoLaunchBDMGame = malloc(sizeof(base_game_info_t));
 +    memset(gAutoLaunchBDMGame, 0, sizeof(base_game_info_t));
 +    snprintf(gAutoLaunchBDMGame->name, sizeof(gAutoLaunchBDMGame->name), "%s", name);
-+    snprintf(gAutoLaunchBDMGame->extension, sizeof(gAutoLaunchBDMGame->extension), (d / 4) & 1 ? ".bin" : ".iso");
++    snprintf(gAutoLaunchBDMGame->extension, sizeof(gAutoLaunchBDMGame->extension), d >= 16 ? ".zso" : ((d / 4) & 1 ? ".bin" : ".iso"));
 +    snprintf(gAutoLaunchBDMGame->startup, sizeof(gAutoLaunchBDMGame->startup), "%s", startup);
 +    gAutoLaunchBDMGame->media = (d % 4 == 3 || ((d / 4) & 1)) ? SCECdPS2CD : SCECdPS2DVD; // a .bin is a CD
 +    gAutoLaunchBDMGame->format = GAME_FORMAT_ISO;
 +    gAutoLaunchBDMGame->parts = 1;
 +    gAutoLaunchBDMGame->sizeMB = st.st_size >> 20;
-+    if (d >= 8) { // split images: count the parts that follow part 0 (at most 16)
++    if (d >= 8 && d < 16) { // split images: count the parts that follow part 0 (at most 16)
 +        while (gAutoLaunchBDMGame->parts < 16) {
 +            snprintf(path, sizeof(path), "mass%d:%s/%s%s.%d", found, dirs[d % 4], name, exts[(d / 4) - 2], gAutoLaunchBDMGame->parts);
 +            if (stat(path, &st) != 0)
@@ -1468,7 +1873,11 @@ index 1efb932..0d2109f 100644
  // --------------------- Main --------------------
  int main(int argc, char *argv[])
  {
-@@ -2044,6 +2174,16 @@ int main(int argc, char *argv[])
++    gPrismFromDisc = (argc > 0 && argv[0] != NULL && !strncmp(argv[0], "cdrom", 5)); // OPL for Prism
+ #ifdef __DECI2_DEBUG
+     sysInitDECI2();
+ #endif
+@@ -2044,6 +2181,18 @@ int main(int argc, char *argv[])
      reset();
      ResetDeckardXParams();
  
@@ -1476,6 +1885,8 @@ index 1efb932..0d2109f 100644
 +    {
 +        char pname[64], pid[16];
 +
++        if (argc == 4 && !strcmp(argv[1], "prism-menu") && !strcmp(argv[2], "prism-missing"))
++            snprintf(prismMissingMessage, sizeof(prismMissingMessage), "%.63s not found on the card", argv[3]);
 +        if (argc == 4 && !strcmp(argv[1], "prism-launch"))
 +            prismLaunchHeadless(argv[2], argv[3], argv[0]);
 +        else if (!(argc >= 2 && !strcmp(argv[1], "prism-menu")) && prismReadMarker(pname, sizeof(pname), pid, sizeof(pid)))
@@ -1485,8 +1896,19 @@ index 1efb932..0d2109f 100644
      if (argc >= 5) {
          /* argv[0] boot path
             argv[1] game->startup
+@@ -2070,6 +2219,10 @@ int main(int argc, char *argv[])
+     ioPutRequest(IO_CUSTOM_SIMPLEACTION, &deferredInit);
+ 
+     guiIntroLoop();
++    if (prismMissingMessage[0]) {
++        guiMsgBox(prismMissingMessage, 0, NULL);
++        prismMissingMessage[0] = '\0';
++    }
+     guiMainLoop();
+ 
+     return 0;
 diff --git a/src/supportbase.c b/src/supportbase.c
-index ab10f36..fced044 100644
+index ab10f36..a2332f0 100644
 --- a/src/supportbase.c
 +++ b/src/supportbase.c
 @@ -65,7 +65,8 @@ int isValidIsoName(char *name, int *pNameLen)
@@ -1651,7 +2073,21 @@ index ab10f36..fced044 100644
  
      char gameid[5];
      configGetDiscIDBinary(configSet, gameid);
-@@ -719,6 +783,27 @@ void sbRebuildULCfg(base_game_info_t **list, const char *prefix, int gamecount,
+@@ -654,6 +718,13 @@ int sbPrepare(base_game_info_t *game, config_set_t *configSet, int size_cdvdman,
+         settings->fakemodule_flags |= FAKE_MODULE_FLAG_USBD;
+     }
+ #endif
++    // OPL for Prism: $PrismHeadset (this game's cfg, else the global game cfg): prism_hs shows a USB audio headset
++    // to the game as its Logitech headset; it needs OPL's usbd, so the game's own USBD.IRX is faked as for PADEMU
++    gPrismHeadset = 0;
++    if (!configGetInt(configSet, "$PrismHeadset", &gPrismHeadset))
++        configGetInt(configGame, "$PrismHeadset", &gPrismHeadset);
++    if (gPrismHeadset)
++        settings->fakemodule_flags |= FAKE_MODULE_FLAG_USBD;
+     // sanitise the settings
+     gOSDLanguageSource = 0;
+     gOSDLanguageEnable = 0;
+@@ -719,6 +790,27 @@ void sbRebuildULCfg(base_game_info_t **list, const char *prefix, int gamecount,
      }
  }
  
@@ -1679,7 +2115,7 @@ index ab10f36..fced044 100644
  static void sbCreatePath_name(const base_game_info_t *game, char *path, const char *prefix, const char *sep, int part, const char *game_name)
  {
      switch (game->format) {
-@@ -726,12 +811,17 @@ static void sbCreatePath_name(const base_game_info_t *game, char *path, const ch
+@@ -726,12 +818,17 @@ static void sbCreatePath_name(const base_game_info_t *game, char *path, const ch
              snprintf(path, 256, "%sul.%08X.%s.%02x", prefix, USBA_crc32(game_name), game->startup, part);
              break;
          case GAME_FORMAT_ISO:
@@ -1699,7 +2135,7 @@ index ab10f36..fced044 100644
  }
  
  void sbCreatePath(const base_game_info_t *game, char *path, const char *prefix, const char *sep, int part)
-@@ -774,12 +864,17 @@ void sbRename(base_game_info_t **list, const char *prefix, const char *sep, int
+@@ -774,12 +871,17 @@ void sbRename(base_game_info_t **list, const char *prefix, const char *sep, int
      }
  }
  
@@ -1718,7 +2154,7 @@ index ab10f36..fced044 100644
      config_set_t *config = configAlloc(0, NULL, path);
      configRead(config); // Does not matter if the config file could be loaded or not.
  
-@@ -787,13 +882,21 @@ config_set_t *sbPopulateConfig(base_game_info_t *game, const char *prefix, const
+@@ -787,13 +889,21 @@ config_set_t *sbPopulateConfig(base_game_info_t *game, const char *prefix, const
      if (game->sizeMB == 0) {
          char gamepath[256];
  
@@ -1743,7 +2179,7 @@ index ab10f36..fced044 100644
  
              if (stat(gamepath, &st) == 0)
                  game->sizeMB = st.st_size >> 20;
-@@ -865,7 +968,8 @@ int sbLoadCheats(const char *path, const char *file, config_set_t *configSet)
+@@ -865,7 +975,8 @@ int sbLoadCheats(const char *path, const char *file, config_set_t *configSet)
              LOG("Cheats found\n");
              if (cheatMode == 1) {
                  cheatConfigLoadSelections(configSet);
@@ -1754,7 +2190,7 @@ index ab10f36..fced044 100644
          }
      }
 diff --git a/src/system.c b/src/system.c
-index 215ebde..0e4b2d4 100644
+index 215ebde..d122ae4 100644
 --- a/src/system.c
 +++ b/src/system.c
 @@ -392,6 +392,7 @@ void sysExecExit(void)
@@ -1774,6 +2210,15 @@ index 215ebde..0e4b2d4 100644
      else if (!strcmp(mode_str, "BDM_ATA_MODE"))
          modules |= CORE_IRX_HDD;
      else if (!strcmp(mode_str, "ETH_MODE"))
+@@ -500,7 +503,7 @@ static unsigned int sendIrxKernelRAM(const char *startup, const char *mode_str,
+     irxptr_tab[modcount++].ptr = (void *)&resetspu_irx;
+ 
+ #ifdef PADEMU
+-#define PADEMU_ARG || gEnablePadEmu
++#define PADEMU_ARG || gEnablePadEmu || gPrismHeadset // OPL for Prism: prism_hs needs usbd
+ #else
+ #define PADEMU_ARG
+ #endif
 @@ -526,6 +529,10 @@ static unsigned int sendIrxKernelRAM(const char *startup, const char *mode_str,
          irxptr_tab[modcount].info = size_mx4sio_bd_irx | SET_OPL_MOD_ID(OPL_MODULE_ID_MX4SIOBD);
          irxptr_tab[modcount++].ptr = (void *)&mx4sio_bd_irx;
@@ -1794,3 +2239,22 @@ index 215ebde..0e4b2d4 100644
              irxptr_tab[modcount].info = size_bt_pademu_irx | SET_OPL_MOD_ID(OPL_MODULE_ID_PADEMU);
              irxptr_tab[modcount++].ptr = (void *)&bt_pademu_irx;
          } else {
+@@ -553,6 +560,10 @@ static unsigned int sendIrxKernelRAM(const char *startup, const char *mode_str,
+         }
+     }
+ #endif
++    if (gPrismHeadset) { // OPL for Prism: prism_hs
++        irxptr_tab[modcount].info = size_prism_hs_irx | SET_OPL_MOD_ID(OPL_MODULE_ID_PRISMHS);
++        irxptr_tab[modcount++].ptr = (void *)&prism_hs_irx;
++    }
+ 
+ #ifdef __INGAME_DEBUG
+ #ifdef __DECI2_DEBUG
+@@ -938,6 +949,7 @@ void sysLaunchLoaderElf(const char *filename, const char *mode_str, int size_cdv
+ #ifdef PADEMU
+     config->EnablePadEmuOp = gEnablePadEmu;
+     config->PadEmuSettings = (unsigned int)(gPadEmuSettings >> 8);
++    config->PrismHeadset = gPrismHeadset; // OPL for Prism
+     config->PadMacroSettings = (unsigned int)(gPadMacroSettings);
+ #endif
+ 

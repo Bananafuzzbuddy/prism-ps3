@@ -21,11 +21,20 @@
 #define OPL_ISO_SRC	"/dev_hdd0/game/PRSM00001/USRDIR/setup/opl.iso"
 #define OPL_ISO		"/dev_hdd0/PS2ISO/Prism OPL.iso"
 #define OPL_ISO_NAME	"Prism OPL.iso"
-/* 0.87: the G12 carrier (PRISM_OPL_G12.iso d7ed8bb5 sha1; Mode 6 default for Prism-card games), shipped as Prism OPL.iso:
- * d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de, 3899392 bytes.
- * 0.90: PADEMU (EXPERIMENTAL) carrier, lr/opl/carrier/out/release_090 (SHIPSET_090.md); the helpers unchanged = 0.87 pins */
-#define OPL_ISO_SHA	"c9e3bcd36e46f5aa94bc177affcf38a0cf0576ad71d892f097b27c6c390c9dfe"
+/* 0.87: the G12 carrier (PRISM_OPL_G12.iso d7ed8bb5 sha1; Mode 6 default for Prism-card games), shipped as Prism OPL.iso.
+ * 0.90: PADEMU (EXPERIMENTAL) carrier, lr/opl/carrier/out/release_090 (SHIPSET_090.md); the helpers unchanged = 0.87 pins.
+ * 0.93 (Bananafuzzbuddy 12-10): the carrier is chosen BY CONSOLE FAMILY: each opl_helper_t carries its own iso_src / iso_sha /
+ * iso_size. Ship set lr/opl/carrier/out/release_093 (SHIPSET_093.md):
+ *   E01 (OPL_GX): setup/opl.iso = "Prism OPL.iso" = M17 ("Prism pad v2 + fixed USB"), console-tested 12-10 (OPL_ISO_*);
+ *   A01 (OPL_HW): setup/opl_hw.iso = "Prism OPL A01.iso" = build A (m15b: 2049 PADEMU + 2023 usbd), the build that passed
+ *   for the CECHA tester (OPL_ISO_*_HWA). -DOPL_HW_CARRIER_M17=1 (build_app.sh OPL_HW_M17=1) gives the A01 the M17
+ *   carrier too (the second package): its entry then points at setup/opl.iso and no opl_hw.iso is packaged.
+ * The HDD copy keeps ONE name for both ("Prism OPL.iso", OPL_ISO); opl_remove deletes it when it is either carrier. */
+#define OPL_ISO_SHA	"d1384256f2b73c0b11a786a3cc575e4428eccc43da3a46065a1044f8a734242c"
 #define OPL_ISO_SIZE	3932160ULL
+#define OPL_ISO_HWA_SRC	"/dev_hdd0/game/PRSM00001/USRDIR/setup/opl_hw.iso"
+#define OPL_ISO_HWA_SHA	"2069cf65c6c5a9561001b5bd8e2fad0049be7767cea781a2150cb4da8a0131d2"
+#define OPL_ISO_HWA_SIZE	3899392ULL
 /* an OPL entry's path in the lists (games.c, GAMES_LIST, the face's PRISMREQ1): not a file, and never the carrier's
  * own path, which the face would hand to webMAN (a plain PS2 start: OPL with no card) */
 #define OPL_PATH_FMT	"opl:lun=%d"
@@ -37,13 +46,27 @@ typedef struct
 	const char *dst;	/* on the hard disk: a name of its own. NOT the 11-28 opl3c helper's name on the E01 */
 	const char *flash;	/* the stage2 Cobra copies into the emulator: mapped to dst for one start */
 	const char *trigger;	/* the helper's one-shot trigger file */
-	const char *sha;	/* sha256 of the tested build (lr/out/lr_opl_3e_*.tested; build_app.sh checks the two agree) */
+	const char *sha;	/* sha256 of the tested build (lr/out/lr_opl_*.tested; build_app.sh checks the two agree) */
+	const char *iso_src;	/* 0.93: this family's carrier in the package (USRDIR/setup) */
+	const char *iso_sha;	/* its sha256 (build_app.sh checks it against the ship set) */
+	u64 iso_size;		/* its size (the entry's size in the list) */
 } opl_helper_t;
 
 /* model family (check.c model_family) and chk.ps2_ok: OPL_GX, OPL_HW or OPL_NONE */
 int opl_emu_for(int family, int ps2_ok);
 /* the helper for emu, or NULL (OPL_NONE) */
 const opl_helper_t *opl_helper(int emu);
+/* 0.95 (Bananafuzzbuddy 12-13): "Bluetooth DS4 (experimental)", gxemu (CECHC / CECHE) only. ONE gx helper, the BT session's BT13
+ * (lr_opl_bt13h_g5 b0c5cdbd = BT13 0dc9444c + the USB plug-in hold LR_GXHOLD; BT10's Bluetooth + the m17pb PS-button menu / headset levels; "bluetooth and ps button to fit
+ * together"). It does NOTHING Bluetooth-related unless /dev_hdd0/tmp/prism_bt.key is there (BT session's test_bt13_nokey:
+ * no key = m17pb's emulator memory but for the hooks both install). So the setting IS the key file: on = made from the
+ * registry at every OPL start, off = deleted before every OPL start (opl.c pick). Superseded for gx: m17pb (f284b3b0)
+ * and the 0.95 test builds' separate BT10 slot (3daec5bb). */
+#define OPL_BT_HAS_PB	1
+/* 0.93: 1 = sha is either family's carrier (the HDD copy "Prism OPL.iso" is one or the other) */
+int opl_iso_sha_known(const char *sha);
+/* 0.93: the carrier's size for emu (the entry's size), 0 for OPL_NONE */
+u64 opl_iso_size_for(int emu);
 /* the trigger for card reader LUN lun (0..2): 0, out filled (OPL_TRIG_SZ bytes); -1 = no such LUN */
 int opl_trigger(char out[OPL_TRIG_SZ], int lun);
 /* 1 = path names the OPL carrier (any folder, any case): it is left out of every list Prism builds */

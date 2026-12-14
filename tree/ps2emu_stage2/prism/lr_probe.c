@@ -114,6 +114,9 @@ void lr_repo_dump(void)
 /* ----------------------------------------------------------------- dumps */
 #endif
 
+/* 12-09: LR_DIAG_SLIM (E01 census + hub-fix diagnostic): no register snapshots (== snap, O0/E0 dumps) and no port-change
+ * lines (chg #nn); lr_main.c stubs the calls */
+#if !defined(LR_DIAG_SLIM) && !defined(LR_NOSNAP)
 static void dump_ehci(int n, u64 cap)
 {
 	u32 w0 = lr_rd(cap, 0);
@@ -300,3 +303,4 @@ void lr_port_line(const char *tag)
 	line[l] = 0;
 	lr_log("chg %s tb %lx: %s\n", tag, (unsigned long)lr_tb(), line);
 }
+#endif /* !LR_DIAG_SLIM && !LR_NOSNAP */

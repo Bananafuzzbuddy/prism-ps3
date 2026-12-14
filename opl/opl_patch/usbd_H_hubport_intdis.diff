@@ -1,0 +1,31 @@
+--- ../sdk_now/iop/usb/usbd/src/usbd_main.c	2026-12-03 09:38:52.000000000 -0600
++++ iop/usb/usbd/src/usbd_main.c	2026-12-08 22:02:21.678221934 -0600
+@@ -148,8 +148,9 @@
+ 
+ void usbdReboot(int ac)
+ {
++	/* Prism A01/E01: no root-port reset at IOP reboot; a full interrupt disable instead, which the PS3 emulators take as a USB model reset */
+ 	if ( (unsigned int)ac < 2 )
+-		usbdRebootInner();
++		memPool->m_ohciRegs->HcInterruptDisable = ~0;
+ }
+ 
+ static void ParseOptionInput(const UsbdArgOption_t *option, const char *arguments)
+--- ../sdk_now/iop/usb/usbd/src/hub.c	2026-12-03 09:38:52.000000000 -0600
++++ iop/usb/usbd/src/hub.c	2026-12-08 22:39:57.047584570 -0600
+@@ -61,8 +61,14 @@
+ {
+ 	UsbdDevice_t *res;
+ 
+-	for ( res = hub->m_childListStart; res && port > 0; port -= 1, res = res->m_next )
++	/* Prism A01: port is 1-based (wIndex of the hub's port requests); port 1 is the first child, as ps2sdk 6b656d1
++	 * (2023) mem.c did. The 2024 loop returned child port+1, so a device behind a hub was never reset or addressed. */
++	res = hub->m_childListStart;
++	while ( --port > 0 )
+ 	{
++		if ( !res )
++			return NULL;
++		res = res->m_next;
+ 	}
+ 	return res;
+ }

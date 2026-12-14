@@ -49,6 +49,20 @@ CFLAGS += -DLR_OPL=1
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
 # 12-01: the read-only USB census (prism/lr_usbcen.c) in every OPL build
 OBJS += ../prism/lr_usbcen.o
+# 12-09 (a session): LR_HUBFIX=1 adds the two-hub fix (prism/lr_hubfix.h, lr/opl/hubfix): two hub dongles on the PS2
+# side. The only helper code that stores into the emulator's state; test builds until a console run passes
+ifeq ($(LR_HUBFIX),1)
+CFLAGS += -DLR_HUBFIX=1 -DLR_CEN=1
+# census + fix is 592 B over the 64 KB window: Prism's objects drop their traceback tables, as the card-game helper's do
+$(filter ../prism/%,$(OBJS)): CFLAGS += -mtraceback=no
+# and the census + fix object at -O1 (still 80 B over without it; -Os is gcc 13 ICE rs6000_savres_routine_name)
+../prism/lr_usbcen.o: CFLAGS += -O1
+else ifeq ($(LR_CEN),1)
+CFLAGS += -DLR_CEN=1
+endif
+# 12-09 (a session): lr_main.c calls the census only under LR_CEN, which this Makefile never defined, so an A01 OPL
+# helper built from the tree since that guard has NO census (the shipped 0.92.4 A01 test helper, a 12-01 build, has
+# it). LR_CEN=1 puts it back; LR_HUBFIX=1 needs it (the fix runs from the census poll). Default left as it is.
 else
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_fs.o ../prism/lr_card.o
 # 2026-11-29 (0.86 start-block capture, lr_main.c blk_try): the card-game helper had no room for it

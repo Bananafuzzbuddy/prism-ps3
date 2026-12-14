@@ -35,11 +35,69 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
   opens the real XMB. **Tested only on the one console below (Evilnat 4.93 CEX, Cobra 8.5).** Elsewhere Prism
   warns first: it may freeze the XMB at start-up. **Hold L1 while signing in to keep it off for that start.**
 - OPL's PAD emulator (**experimental**): a PS3 controller or guitar as a PS2 pad, per game in OPL's game options.
+- The PS button menu in OPL games: the PS button on a DS3 or DS4 (and a USB headset's levels) during a game started
+  through Prism's OPL entry.
+- PS2 network settings on a memory card, edited in Prism's Memory Cards (name, IP, DNS), for PS2 online games.
+- Memory cards Prism makes show up in the XMB's Memory Card Utility after you quit Prism.
+- Bluetooth DS4 in OPL games (**experimental**, CECHC / CECHE only): see "Bluetooth DS4" below.
+- USB devices in PS2 games on consoles without PS2 hardware (**experimental**): see below.
+
+### USB devices in PS2 games (experimental)
+
+Prism can install a patched version of your console's own PS2 emulator (netemu), adding:
+- USB headsets, with game sound and microphone
+- USB keyboards and mice, in PS2 games that support them
+- Using them through a USB hub
+- PS2 games from the internal drive or USB storage
+
+**Limits:**
+- Evilnat 4.93 PEX only.
+- PS2 online needs an ethernet cable. Wi-Fi doesn't work (yet).
+- SOCOM intro and cutscene audio can lag when run from USB. A fix is being worked on.
+- With a USB keyboard plugged in, game audio can lag a bit more (seen in SOCOM II with a headset). Unplug the keyboard
+  if the game doesn't need it.
+- Installing it writes to your console's flash memory and needs a USB stick with your keys. You can remove it from Settings.
+- Not every game or device has been tested.
+
+### Bluetooth DS4 (experimental)
+
+On a CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started through Prism's OPL entry.
+1. Pair the DS4 with the PS3 first: connect it with a USB cable at the XMB, then unplug it.
+2. In Prism's Settings, turn on "Bluetooth DS4 in OPL (experimental)". Prism reads the pairing from the console
+   (it never leaves the console) and again at every OPL start, so a DS4 paired again later just works.
+3. Open Prism, start the OPL entry in the PS2 list, pick the game, and press the DS4's PS button once the game is up.
+
+**Limits:**
+- CECHC / CECHE only, and only for games started through Prism's OPL entry: not for games Prism starts directly.
+  Other PS3 models: future implementation.
+- Tested on one console with two DS4s (v2) at once in one game (WWE), with the PS button menu.
+- The first connection after a game starts sometimes doesn't take: the light flashes for up to about 40 seconds,
+  then stops. Press PS again and it connects.
+- A DS4 paired with another console (a PS4 too) has to be paired with this PS3 again.
+- Not every game or pad has been tested.
+
+### Known issues
+
+- The OPL build in this version (M17) is untested on CECHA / CECHB consoles. If OPL games misbehave there, please
+  report it (Prism's Settings, "Write logs, copy to USB").
+
+- Do not plug in controllers while a game is launching from the OPL menu (it can freeze the console); plug them in
+  before starting. On a CECHC / CECHE, USB devices also reconnect about 15 seconds late after an OPL game starts; a fix
+  is being worked on.
+
+- After playing a PS2 game on a CECHC / CECHE, a DS4 can show as connected at the XMB but give no input. This has
+  also been seen after a PS2 disc started without Prism; the cause is not known yet. Turning the DS4 or the PS3 off
+  does not fix it. Fix: re-register the DS4 at the XMB: Settings > Accessory Settings > Manage Bluetooth Devices >
+  Register New Device, then hold SHARE + PS on the DS4. Prism does not change your Bluetooth pairings.
 
 ## Status
 
-Early. Prism has been made and tested on **one** console: a CECHE01 on Evilnat 4.93 with Cobra 8.5
-and webMAN MOD 1.47. It does not refuse older custom firmware, but nobody has tried it there: on
+Early. Prism has been made and tested on **two** consoles:
+- a CECHE01 (it plays PS2 discs) on Evilnat 4.93 with Cobra 8.5 and webMAN MOD 1.47;
+- a CECH-20xx slim (no PS2 hardware) on Evilnat 4.93 PEX, for the PS2 netemu patch: install and update, SOCOM II from
+  the internal drive with a USB headset, and Half-Life from a USB stick with a headset, keyboard and mouse on a hub.
+
+Testers have also run it on a CECHA01 and a CECHC01 (see [THANKS.md](THANKS.md)). It does not refuse older custom firmware, but nobody has tried it there: on
 anything else you are the first, and it may not work. Read the terms, and "Older firmware" in
 [INSTALL.md](INSTALL.md).
 
@@ -62,7 +120,9 @@ on, Prism's Settings screen turns it off for you with one choice.
 - Starting a PS2 game from the SD card copies nothing: the game is read from the card as it plays.
 - "Prism face at start-up" (optional, off by default) copies two files to `/dev_hdd0/plugins` and adds a few
   lines to `/dev_hdd0/autoexec.bat` (webMAN MOD runs it at start-up). Turning it off takes them out again.
-- Nothing is ever written to the console's system memory (flash).
+- "Bluetooth DS4 in OPL" (optional, off by default) keeps a copy of the PS3's DS4 pairing in
+  `/dev_hdd0/tmp/prism_bt.key` while it is on. Turning it off deletes that file.
+- Prism writes to flash only if you choose to install the PS2 netemu patch.
 
 ## Source
 
@@ -73,11 +133,22 @@ on, Prism's Settings screen turns it off for you with one choice.
 | `launcher/ui/` | the small PS2-side launcher image |
 | `out/` | the tested build of the helper that goes into the package |
 | `build.sh`, `port_tree.sh`, `apply_prism.py` | how the helper is built |
+| `opl/` | OPL for Prism (the M17 build 0.95 ships): the OPL fork's diff (`opl/opl_patch/opl_prism.diff`), the script that applies it (`apply_prism.py`) and the build |
+| `ne/` | the PS2 netemu patch: its source (`ne/src`), build (`ne/build_ne.sh`), the patch tools and the released `ne56rel.nepatch` (Prism's own bytes only: no Sony code) |
+| `ne/cleanroom/` | the specs the clean-room network code was written from, and where every part came from |
+| `selfkit/` | the clean-room library Prism uses to rebuild the console's netemu file (`app/build_app.sh` expects it at `netemu/selfkit_cr`) |
+| `vshplug/` | the XMB plugins: Prism face at start-up, and the memory card plugin (`src/vmcreg.c`) |
 
 Building needs the ps3dev toolchain and PSL1GHT under Linux or WSL; `app/tools` has the notes. The
 build has only ever been run on the author's PC, so expect to adjust paths. The helper is
-reproducible: `bash build.sh <copy of tree> 5 name` gives `out/lr_g5.bin` byte for byte (checked
-2026-11-23).
+reproducible. The CECHC / CECHE helper 0.95 ships for OPL games (`out/lr_opl_bt13h_g5.bin`) is
+`LR_OPL=1 LR_REL=1 LR_HUBFIX=1 LR_REL_PB=1 LR_BT=10 LR_BT_LEAN=1 LR_GXHOLD=1 bash build.sh <copy of tree> 5 lr_opl_bt13h_g5`,
+byte for byte (checked 2026-12-13).
+
+The netemu patch rebuilds byte for byte from `ne/` with ps3dev's ppu-gcc and your own console's stock
+`ps2_netemu.elf` (4.93, sha1 e92af025…): `bash ne/build_ne.sh ne/out`, then `ne/tools/ne_patch.py` and
+`ne/tools/mk_nepatch.py` (see their notes). Prism never ships Sony's file: the console's own copy is patched on the
+console.
 
 Tiny Tees, the PS2 mini golf game Prism carries (`app/setup/tinytees.iso`, version 0.13), is by the
 same author. It is included as a ready-made disc image.

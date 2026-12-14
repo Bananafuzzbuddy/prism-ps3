@@ -83,3 +83,6 @@ static int stub_names_clean;
 int names_clean(void) { return stub_names_clean; }
 int names_clean_set(int on) { stub_names_clean = on; return 0; }
 int wm_shortcuts_restyle(int was_clean, char *msg, int n) { (void)was_clean; if (n) msg[0] = 0; return 0; }
+
+/* 12-12: the XMB card list (src/vmcxmb.c is console only) */
+int vmc_xmb_note(const char *file) { (void)file; return 0; }

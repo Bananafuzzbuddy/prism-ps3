@@ -7,8 +7,8 @@ set -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="${1:-$HERE/../src}"
 VP="$HERE/../../vshplug"
-B="$HOME/prism_xmb_host"
-mkdir -p "$B"
+B=$(mktemp -d /tmp/prism_xmb_host.XXXXXX) || exit 3
+trap 'rm -rf -- "$B"' EXIT
 # the texts the app must write, from lr/vshplug/tools/step5.py ITSELF (its constant assignments only: nothing of it runs),
 # and the sha256 of the two files the pins name
 python3 - "$VP/tools/step5.py" "$VP/build/mod39/mod39.sprx" "$VP/build/face/font_cov.bin" > "$B/xmb_expected.h" <<'PYEOF' || { echo "BROKEN: xmb_expected.h"; exit 3; }

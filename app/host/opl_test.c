@@ -8,9 +8,10 @@
  *   - launch.c's mount, setup.c's helper path, check.c's model family and the system calls are stand-ins;
  *   - every open / stat / remap / mount / syscall 379 is written to an event list, so the ORDER of a start is checked,
  *     and what Cobra would copy into the emulator at syscall 379 (the mapped stage2) is read there and then.
- * The helpers and the carrier are the REAL ship-set files (--gx, --hw, --iso), read into memory: their hashes are the
- * pins opl_core.c holds.
- *   opl_test --gx G --hw H --iso I */
+ * The helpers and the carriers are the REAL ship-set files (--gx, --hw, --iso, --iso-hw), read into memory: their hashes are
+ * the pins opl_core.c holds. 0.93: the carrier is per console family (--iso = the E01's, M17; --iso-hw = the A01's, build A,
+ * or M17 again when built with -DOPL_HW_CARRIER_M17).
+ *   opl_test --gx G --hw H --iso I --iso-hw J */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,8 @@
 #include "setup.h"
 #include "webman.h"
 #include "sha256.h"
+#include "opl_bt.h"	/* 0.95 */
+#include "bt_key.h"
 
 static int checks, fails;
 
@@ -573,12 +576,16 @@ s32 ps2cap_sys_time(u64 *sec)
 	return 0;
 }
 
+static u8 blk_at_379[0x4F0];
+
 s32 ps2cap_sys_shutdown(u16 op, const void *p, u64 n)
 {
 	mf_t *f = mf_find(PS2CAP_FILE), *st;
 	const opl_helper_t *h = opl_helper(opl_emu());
 
-	(void)p;
+	memset(blk_at_379, 0, sizeof blk_at_379);
+	if (p && n <= sizeof blk_at_379)
+		memcpy(blk_at_379, p, (size_t)n);
 	evt("379 op %x n %llx", op, (unsigned long long)n);
 	n379++;
 	byte0_at_379 = f && f->n ? f->d[0] : -1;
@@ -598,9 +605,9 @@ s32 ps2cap_sys_shutdown(u16 op, const void *p, u64 n)
 }
 
 /* ------------------------------------------------------------------ the world */
-static u8 *gx_bin, *hw_bin, *iso_bin;
-static size_t gx_n, hw_n, iso_n;
-static char gx_sha[65], hw_sha[65], iso_sha[65], norm_sha[65], norm_a01_sha[65];
+static u8 *gx_bin, *hw_bin, *iso_bin, *iso_hw_bin;
+static size_t gx_n, hw_n, iso_n, iso_hw_n;
+static char gx_sha[65], hw_sha[65], iso_sha[65], iso_hw_sha[65], norm_sha[65], norm_a01_sha[65];
 static u8 norm_bin[3000], norm_a01_bin[3100], old_bin[51744];
 #define OLD_OPL3C	"/dev_hdd0/tmp/prism_stage2_" "opl.bin"	/* the 11-28 opl3c helper still on the E01: never used */
 #define NORMAL_GX	"/dev_hdd0/tmp/prism_stage2.bin"
@@ -635,7 +642,11 @@ static u8 *slurp(const char *p, size_t *n)
 /* a valid kind-1 capture (product set, both card slots empty, nothing private) */
 static void capture(int kind, int byte0)
 {
+	int i;
+
 	memset(capfile, 0, sizeof capfile);
+	for (i = 0; i < 128; i++)	/* a stale controller list in the capture: bytes the live one must replace */
+		capfile[PS2CAP_PAY + 0x98 + i] = (u8)(0xC0 + (i & 15));
 	capfile[0] = (u8)byte0;
 	capfile[1] = (u8)kind;
 	capfile[PS2CAP_PAY + 0] = 0x40;	/* a clock */
@@ -668,7 +679,8 @@ static void world(int family)
 	mf_new("/dev_hdd0/savedata/vmc")->dir = 1;
 	mf_put("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", gx_bin, gx_n);
 	mf_put("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", hw_bin, hw_n);
-	mf_put(OPL_ISO_SRC, iso_bin, iso_n);
+	mf_put(opl_helper(OPL_GX)->iso_src, iso_bin, iso_n);
+	mf_put(opl_helper(OPL_HW)->iso_src, iso_hw_bin, iso_hw_n);
 	mf_put(NORMAL_GX, norm_bin, sizeof norm_bin);
 	mf_put(NORMAL_HW, norm_a01_bin, sizeof norm_a01_bin);
 	mf_put(OLD_OPL3C, old_bin, sizeof old_bin);
@@ -780,7 +792,20 @@ static void t_core(void)
 			&& strcmp(h->dst, NORMAL_HW), "shared");
 		ok("helper: neither is the 11-28 opl3c helper's name on the E01 (" OLD_OPL3C ")",
 			g && h && strcmp(g->dst, OLD_OPL3C) && strcmp(h->dst, OLD_OPL3C) && strcmp(g->src, OLD_OPL3C) && strcmp(h->src, OLD_OPL3C), "it is");
-		ok("carrier: its sha256 pin is the ship set's \"Prism OPL.iso\" and its size", !strcmp(OPL_ISO_SHA, iso_sha) && iso_n == OPL_ISO_SIZE, "another file");
+		ok("carrier: the E01's pin is the ship set's \"Prism OPL.iso\" (M17) and its size", !strcmp(OPL_ISO_SHA, iso_sha) && iso_n == OPL_ISO_SIZE
+			&& !strcmp(g->iso_sha, iso_sha) && g->iso_size == iso_n && !strcmp(g->iso_src, OPL_ISO_SRC), "another file");
+		ok("carrier: the A01's pin is its own carrier (build A: the ship set's \"Prism OPL A01.iso\"; M17 in the M17-both build) and its size",
+			!strcmp(h->iso_sha, iso_hw_sha) && h->iso_size == iso_hw_n
+#ifdef OPL_HW_CARRIER_M17
+			&& !strcmp(h->iso_sha, OPL_ISO_SHA) && !strcmp(h->iso_src, OPL_ISO_SRC)
+#else
+			&& !strcmp(h->iso_sha, OPL_ISO_HWA_SHA) && h->iso_size == OPL_ISO_HWA_SIZE && !strcmp(h->iso_src, OPL_ISO_HWA_SRC)
+			&& strcmp(h->iso_sha, g->iso_sha) && strcmp(h->iso_src, g->iso_src)
+#endif
+			, "another file");
+		ok("carrier: opl_iso_size_for follows the family; none for OPL_NONE; opl_iso_sha_known knows exactly the shipped carriers",
+			opl_iso_size_for(OPL_GX) == iso_n && opl_iso_size_for(OPL_HW) == iso_hw_n && opl_iso_size_for(OPL_NONE) == 0
+			&& opl_iso_sha_known(iso_sha) && opl_iso_sha_known(iso_hw_sha) && !opl_iso_sha_known(norm_sha) && !opl_iso_sha_known(""), "no");
 	}
 
 	{
@@ -830,9 +855,9 @@ static void t_entries(void)
 	ok("entries: a lun past CompactFlash: no entry", opl_add_entry(l, 1, 16, OPL_GX, OPL_ISO_SIZE, 3) == 1, "an entry");
 	ok("entries: none on netemu or an unread model", opl_add_entry(l, 1, 16, opl_emu_for(3, 1), OPL_ISO_SIZE, 1) == 1
 		&& opl_add_entry(l, 1, 16, opl_emu_for(0, 1), OPL_ISO_SIZE, 1) == 1 && opl_add_entry(l, 1, 16, OPL_NONE, OPL_ISO_SIZE, 1) == 1, "an entry");
-	n = opl_add_entry(l, 1, 16, OPL_HW, OPL_ISO_SIZE, 1);
+	n = opl_add_entry(l, 1, 16, OPL_HW, opl_iso_size_for(OPL_HW), 1);
 	ok("entries: on a CECHA / CECHB the name is plain \"OPL\" too (0.86's \"untested on CECHA/CECHB\" is gone: it ran on one)",
-		n == 2 && !strcmp(l[1].name, "OPL"), l[1].name);
+		n == 2 && !strcmp(l[1].name, "OPL") && l[1].size == iso_hw_n, l[1].name);
 	ok("entries: a full list gets none", opl_add_entry(l, 1, 1, OPL_GX, OPL_ISO_SIZE, 1) == 1, "past the end");
 	/* opl_lun_of */
 	{
@@ -1086,7 +1111,7 @@ static void t_start_ok(int family)
 			h->flash, nm);
 		ok(det, !strcmp(flash_sha_at_379, family == 1 ? hw_sha : gx_sha), "another file");
 		snprintf(det, sizeof det, "%s lun %d: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes", nm, lun);
-		ok(det, !strcmp(mounted_at_379, OPL_ISO) && file_is(OPL_ISO, iso_bin, iso_n), "another one");
+		ok(det, !strcmp(mounted_at_379, OPL_ISO) && (family == 1 ? file_is(OPL_ISO, iso_hw_bin, iso_hw_n) : file_is(OPL_ISO, iso_bin, iso_n)), "another one");
 		snprintf(det, sizeof det, "%s lun %d: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)", nm, lun);
 		ok(det, byte0_at_379 == 0 && file_is(PS2CAP_FILE, before, sizeof before), "written");
 		snprintf(det, sizeof det, "%s lun %d: no record of a sent block (no echo line for a start no capturing helper saw)", nm, lun);
@@ -1306,6 +1331,153 @@ static void t_refuse(void)
 	ok("a model that was not read: refused, nothing done", opl_start(g, hand_over, why, sizeof why) < 0 && !ev_has("remap ") && n379 == 0, why);
 }
 
+/* ------------------------------------------------------------------ 0.95: Bluetooth DS4 (experimental) */
+/* a stand-in xRegistry.sys with n made-up DS4 link keys (no real key anywhere in this test) */
+static u8 reg[0x20000];
+static int reg_ctl = 3;		/* DS3-style controllerN records in the stand-in registry (+ one empty, len 0) */
+static void reg_make(int n)
+{
+	size_t at = 0x10004;
+	int i, j;
+
+	memset(reg, 0, sizeof reg);
+	for (i = 0; i <= reg_ctl; i++)	/* controller1..reg_ctl, then controller<reg_ctl+1> empty (as on the E01 12-13) */
+	{
+		char s[40];
+		size_t off = 0x1000 + 0x40 * (size_t)i;
+		u8 *p = reg + at;
+		const unsigned id = (unsigned)(off - 5 - 0x10);
+		const int len = i < reg_ctl ? 40 : 0;
+
+		snprintf(s, sizeof s, "/setting/bt/controller%d/linkkey", i + 1);
+		memcpy(reg + off, s, strlen(s));
+		p[1] = 1; p[2] = (u8)(id >> 8); p[3] = (u8)id; p[7] = (u8)len;
+		if (len)
+		{
+			p[9 + 5] = 0x30; p[9 + 6] = 0x40; p[9 + 7] = (u8)(0x50 + i); p[9 + 8] = 0x60; p[9 + 10] = 0x70; p[9 + 11] = 0x80;
+		}
+		at += 9 + (size_t)len + 1;
+	}
+	for (i = 0; i < n; i++)
+	{
+		char s[40];
+		size_t off = 0x200 + 0x40 * (size_t)i;
+		u8 *p = reg + at, *v = p + 9;
+		const unsigned id = (unsigned)(off - 5 - 0x10);
+
+		snprintf(s, sizeof s, "/setting/bt/hid%d/linkkey", i);
+		memcpy(reg + off, s, strlen(s));
+		p[0] = 0; p[1] = 1; p[2] = (u8)(id >> 8); p[3] = (u8)id; p[7] = 40;
+		v[12] = 1; v[13] = 0x10;
+		for (j = 14; j < 30; j++)
+			v[j] = (u8)(0xA0 + i + j);
+		v[5] = 0x11; v[6] = 0x22; v[7] = (u8)(0x33 + i); v[8] = 0x44; v[10] = 0x55; v[11] = 0x66;	/* the DS4's BD_ADDR_T */
+		at += 9 + 40 + 1;
+	}
+	reg[at] = 0xAA; reg[at + 1] = 0xBB;
+	mf_put(OPL_BT_REG, reg, sizeof reg);
+}
+
+/* the family world; on = the setting; keys = paired DS4s in the registry (-1 = no registry) */
+static void bt_world(int family, int on, int keys)
+{
+	world(family);
+	if (on)
+		mf_put(OPL_BT_ON_FILE, "on\n", 3);
+	if (keys >= 0)
+		reg_make(keys);
+	n_ev = 0;
+}
+
+static int bt_start(char *why, int n)
+{
+	const game_t *g = opl_entry(1, opl_emu());
+
+	return g ? opl_start(g, hand_over, why, n) : -999;
+}
+
+/* the 8 bytes of slot i of the block sent at syscall 379 */
+static const u8 *sent_slot(int i) { return blk_at_379 + BT_CTL_BLK_OFF + 8 * i; }
+static int is_ctl(const u8 *s, int i) { return s[0] == 0 && s[1] == 0x30 && s[2] == 0x40 && s[3] == 0x50 + i && s[4] == 0x60 && s[5] == 0 && s[6] == 0x70 && s[7] == 0x80; }
+static int is_ds4(const u8 *s, int i) { return s[0] == 0 && s[1] == 0x11 && s[2] == 0x22 && s[3] == 0x33 + i && s[4] == 0x44 && s[5] == 0 && s[6] == 0x55 && s[7] == 0x66; }
+static int zero_slot(const u8 *s) { static const u8 z[8]; return !memcmp(s, z, 8); }
+static int capture_list(void) { return !memcmp(blk_at_379 + BT_CTL_BLK_OFF, capfile + PS2CAP_PAY + BT_CTL_BLK_OFF, BT_CTL_BYTES); }
+
+/* 0.95 (BT13): ONE gx helper; Bluetooth for a start = the key file (made with the setting on, deleted with it off) */
+static void t_bt(void)
+{
+	char why[200];
+	mf_t *k;
+	int r, i, good;
+
+	ok("bt: one gx helper (BT13, the --gx file); no separate Bluetooth slot", !strcmp(opl_helper(OPL_GX)->sha, gx_sha)
+		&& !strcmp(opl_helper(OPL_GX)->src, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin"), "not so");
+	/* off: no key file at the start, the capture's list, the registry never read */
+	bt_world(2, 0, 2);
+	r = bt_start(why, sizeof why);
+	ok("bt off: the gx helper at syscall 379; no key file; the registry not opened; the capture's controller list",
+		r == 0 && !strcmp(flash_sha_at_379, gx_sha) && !mf_find(BT_KEY_FILE) && !ev_names("/dev_flash2/") && capture_list(), why);
+	/* off, with a key file left (a bench, an older Prism): deleted before the start */
+	bt_world(2, 0, 2);
+	mf_put(BT_KEY_FILE, "PRISMBT1 left by a bench", 24);
+	r = bt_start(why, sizeof why);
+	ok("bt off + a key file left there: deleted before syscall 379 (the helper sees no key: no Bluetooth)",
+		r == 0 && n379 == 1 && !mf_find(BT_KEY_FILE) && ev_at("unlink " BT_KEY_FILE, 0) >= 0 && ev_at("unlink " BT_KEY_FILE, 0) < ev_at("379 ", 0), why);
+	/* on, two keys */
+	bt_world(2, 1, 2);
+	mf_put(BT_KEY_FILE, "stale", 5);
+	r = bt_start(why, sizeof why);
+	k = mf_find(BT_KEY_FILE);
+	ok("bt on + 2 paired DS4s: the same gx helper at syscall 379", r == 0 && n379 == 1 && !strcmp(flash_sha_at_379, gx_sha), why);
+	ok("bt on: the key file made again from the registry (the stale one replaced): PRISMBT1, 2 records, 60 bytes",
+		k && k->n == 60 && !memcmp(k->d, "PRISMBT1\0\0\0\2", 12), "not so");
+	ok("bt on: the registry is read before the trigger is written", ev_at("open r /dev_flash2/etc/xRegistry.sys", 0) >= 0
+		&& ev_at("open r /dev_flash2/etc/xRegistry.sys", 0) < ev_at("open w /dev_hdd0/tmp/prism_lr.cfg", 0), "not so");
+	good = r == 0;
+	for (i = 0; i < 3; i++)
+		good &= is_ctl(sent_slot(i), i);
+	good &= is_ds4(sent_slot(3), 0) && is_ds4(sent_slot(4), 1);
+	for (i = 5; i < 16; i++)
+		good &= zero_slot(sent_slot(i));
+	ok("bt on: the block at syscall 379 carries the live controller list (controller1..3, then the 2 paired DS4s, rest empty)", good, "not so");
+	ok("bt on: the rest of the block is the capture's (only +0x98..+0x117 and ps2cap_reset's fields differ)",
+		!memcmp(blk_at_379 + 0x30, capfile + PS2CAP_PAY + 0x30, BT_CTL_BLK_OFF - 0x30)
+		&& !memcmp(blk_at_379 + BT_CTL_BLK_OFF + BT_CTL_BYTES, capfile + PS2CAP_PAY + BT_CTL_BLK_OFF + BT_CTL_BYTES, 0x4D0 - BT_CTL_BLK_OFF - BT_CTL_BYTES), "changed");
+	ok("bt on: the registry is never written", !ev_has("open w /dev_flash2") && !ev_has("open rw /dev_flash2"), "written");
+	/* on, nothing paired / registry not readable: no key file at the start, the capture's list */
+	bt_world(2, 1, 0);
+	mf_put(BT_KEY_FILE, "stale", 5);
+	r = bt_start(why, sizeof why);
+	ok("bt on + no DS4 paired: no key file at the start (the old one deleted); the capture's list", r == 0 && !mf_find(BT_KEY_FILE) && capture_list(), why);
+	bt_world(2, 1, -1);
+	mf_put(BT_KEY_FILE, "stale", 5);
+	r = bt_start(why, sizeof why);
+	ok("bt on + the registry not readable: no key file at the start (the old one deleted); the capture's list", r == 0 && !mf_find(BT_KEY_FILE) && capture_list(), why);
+	/* hwemu: untouched */
+	bt_world(1, 1, 2);
+	r = bt_start(why, sizeof why);
+	ok("bt on, hwemu (A01): the A01's helper; the registry not read; no key file", r == 0 && !strcmp(flash_sha_at_379, hw_sha)
+		&& !ev_names("/dev_flash2/") && !mf_find(BT_KEY_FILE), why);
+	/* five keys: four kept */
+	bt_world(2, 1, 5);
+	r = bt_start(why, sizeof why);
+	k = mf_find(BT_KEY_FILE);
+	ok("bt on + 5 paired DS4s: the key file holds 4 (count byte 4, 108 bytes)", r == 0 && k && k->n == 108 && k->d[11] == 4, why);
+	/* the setting itself */
+	bt_world(2, 1, 2);
+	opl_bt_make_key();
+	ok("bt setting: off deletes the on-file and the key file", opl_bt_set(0) == 0 && !opl_bt_on() && !mf_find(BT_KEY_FILE), "left");
+	ok("bt setting: on makes the on-file", opl_bt_set(1) == 0 && opl_bt_on(), "not made");
+	ok("bt make_key: 2 paired = 2, file read back", opl_bt_make_key() == 2 && mf_find(BT_KEY_FILE) && mf_find(BT_KEY_FILE)->n == 60, "not so");
+	/* remove: the key file and the test builds' BT10 copy go too */
+	bt_world(2, 1, 2);
+	mf_put("/dev_hdd0/tmp/prism_opl_bt_gx.bin", "old", 3);
+	bt_start(why, sizeof why);
+	map_set(opl_helper(OPL_GX)->flash, normal_helper);
+	opl_remove();
+	ok("remove: the key file and the 0.95 test builds' BT10 copy go too", !mf_find(BT_KEY_FILE) && !mf_find("/dev_hdd0/tmp/prism_opl_bt_gx.bin"), "left");
+}
+
 static void t_files(void)
 {
 	const opl_helper_t *h;
@@ -1314,10 +1486,33 @@ static void t_files(void)
 	world(1);
 	h = opl_helper(OPL_HW);
 	ok("files (hwemu): nothing installed: both copied and pinned", opl_files(why, sizeof why) == 0 && file_is(h->dst, hw_bin, hw_n)
-		&& file_is(OPL_ISO, iso_bin, iso_n) && !mf_find(opl_helper(OPL_GX)->dst), why);
+		&& file_is(OPL_ISO, iso_hw_bin, iso_hw_n) && !mf_find(opl_helper(OPL_GX)->dst), why);
+	ok("files (hwemu): the HDD copy is the A01's carrier (build A; M17 in the M17-both build), not the E01's unless they are the same file",
+		file_is(OPL_ISO, iso_hw_bin, iso_hw_n), "another carrier");
 	ok("offered: this package carries the files for this console", opl_emu_offered() == OPL_HW, "not offered");
+	mf_rm(opl_helper(OPL_HW)->iso_src);
+	ok("offered: not without the A01's carrier in the package", opl_emu_offered() == OPL_NONE, "offered");
+	world(2);
+	opl_files(why, sizeof why);
+	ok("files (gxemu): the HDD copy is the E01's carrier (M17)", file_is(OPL_ISO, iso_bin, iso_n) && !mf_find(opl_helper(OPL_HW)->dst), "another carrier");
 	mf_rm(OPL_ISO_SRC);
-	ok("offered: not without the carrier in the package", opl_emu_offered() == OPL_NONE, "offered");
+	ok("offered: not without the E01's carrier in the package", opl_emu_offered() == OPL_NONE, "offered");
+	world(1);
+	mf_rm(OPL_ISO_SRC);
+#ifndef OPL_HW_CARRIER_M17
+	ok("offered: the A01 does not need the E01's carrier in the package", opl_emu_offered() == OPL_HW, "not offered");
+	/* a console that held the other family's carrier (moved, restored) gets this family's, and the other's is recognised on remove */
+	world(1);
+	mf_put(OPL_ISO, iso_bin, iso_n);
+	ok("files (hwemu): the E01's carrier on the hard disk is replaced by the A01's", opl_files(why, sizeof why) == 0 && file_is(OPL_ISO, iso_hw_bin, iso_hw_n), why);
+	world(2);
+	mf_put(OPL_ISO, iso_hw_bin, iso_hw_n);
+	ok("files (gxemu): the A01's carrier on the hard disk is replaced by the E01's", opl_files(why, sizeof why) == 0 && file_is(OPL_ISO, iso_bin, iso_n), why);
+	world(2);
+	mf_put(OPL_ISO, iso_hw_bin, iso_hw_n);
+	opl_remove();
+	ok("remove: the other family's carrier on the hard disk goes too (either pinned carrier)", !mf_find(OPL_ISO), "left");
+#endif
 	world(2);
 	mf_rm("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin");
 	ok("offered: not without this console's helper in the package", opl_emu_offered() == OPL_NONE, "offered");
@@ -1335,7 +1530,7 @@ static void t_files(void)
 
 int main(int argc, char **argv)
 {
-	const char *gp = NULL, *hp = NULL, *ip = NULL;
+	const char *gp = NULL, *hp = NULL, *ip = NULL, *ihp = NULL;
 	int i;
 
 	for (i = 1; i + 1 < argc; i++)
@@ -1346,15 +1541,19 @@ int main(int argc, char **argv)
 			hp = argv[++i];
 		else if (!strcmp(argv[i], "--iso"))
 			ip = argv[++i];
+		else if (!strcmp(argv[i], "--iso-hw"))
+			ihp = argv[++i];
+
 	}
-	if (!gp || !hp || !ip || !(gx_bin = slurp(gp, &gx_n)) || !(hw_bin = slurp(hp, &hw_n)) || !(iso_bin = slurp(ip, &iso_n)))
+	if (!gp || !hp || !ip || !(gx_bin = slurp(gp, &gx_n)) || !(hw_bin = slurp(hp, &hw_n)) || !(iso_bin = slurp(ip, &iso_n)) || !ihp || !(iso_hw_bin = slurp(ihp, &iso_hw_n)))
 	{
-		printf("BROKEN: an input is missing (--gx, --hw, --iso)\n");
+		printf("BROKEN: an input is missing (--gx, --hw, --iso, --iso-hw)\n");
 		return 2;
 	}
 	sha_mem(gx_bin, gx_n, gx_sha);
 	sha_mem(hw_bin, hw_n, hw_sha);
 	sha_mem(iso_bin, iso_n, iso_sha);
+	sha_mem(iso_hw_bin, iso_hw_n, iso_hw_sha);
 	for (i = 0; i < (int)sizeof norm_bin; i++)
 		norm_bin[i] = (u8)(i * 7 + 1);
 	for (i = 0; i < (int)sizeof norm_a01_bin; i++)
@@ -1370,6 +1569,7 @@ int main(int argc, char **argv)
 	t_start_ok(1);
 	t_refuse();
 	t_files();
+	t_bt();
 	printf("opl: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;
 }

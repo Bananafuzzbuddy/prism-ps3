@@ -4,19 +4,36 @@
 #include "opl_core.h"
 
 /* 0.87 (G12, the OPL owner's hand-over lr/opl/HANDOFF_G12_TO_54.md): ONE helper serves every ready card, and OPL lists
- * them all. gxemu: lr_opl_4n_g5 (no GSM), E01 console run 3 12-01 15:56 PASS (both cards listed, Crazy Taxi .bin from CF
- * playing). hwemu: lr_opl_4_hw, PC-gated only; it keeps opl3f's two A01 fixes (the emulator reads 16 sectors from the
- * one asked for, so only the asked sector is a command; nothing on the bus until the emulator's own Bluetooth has a bulk
- * pipe). The HDD copies keep the 0.86 file names: opl_files() replaces any file there that is not this build.
- * build_app.sh refuses a package whose helpers are not these, or whose pins (lr/out/lr_opl_4n_g5.tested,
- * lr_opl_4_hw.tested) say otherwise, and refuses every superseded build (opl3c, opl3e, opl3f). */
+ * them all. The HDD copies keep the 0.86 file names: opl_files() replaces any file there that is not this build.
+ * 0.93 (Bananafuzzbuddy 12-10; ship set lr/opl/carrier/out/release_093, SHIPSET_093.md): each family gets the build that was
+ * console-tested on it, helper AND carrier as a pair:
+ *   gxemu (E01, CECHC / CECHE): helper lr_opl_m17pb_g5 f284b3b0 (the REL+HUBFIX+PB build: both DS4s' PS buttons open the
+ *   menu; E01 console 12-10 PASS; run_tests_opl gx gated, lr/out/lr_opl_m17pb_g5.tested) + carrier M17 d1384256
+ *   ("Prism pad v2 + fixed USB"; E01 console 12-10).
+ *   hwemu (A01, CECHA / CECHB): helper lr_opl_5hf_hw d0b3941d (census + hub fix; run_tests_opl hw 59/0; lr/out/
+ *   lr_opl_5hf_hw.tested) + carrier build A = m15b 2069cf65 (2049 PADEMU + 2023 usbd), the build that passed for the CECHA
+ *   tester (0.92.5 logs, 12-10). NEITHER was run by the other family's tester. -DOPL_HW_CARRIER_M17=1: the A01 entry
+ *   takes the M17 carrier (setup/opl.iso) instead.
+ * build_app.sh refuses a package whose helpers / carriers are not these, or whose pins say otherwise, and refuses every
+ * superseded build (opl3c, opl3e, opl3f, 0.87's lr_opl_4n_g5 and lr_opl_4_hw). */
+#ifdef OPL_HW_CARRIER_M17
+#define HW_ISO_SRC	OPL_ISO_SRC
+#define HW_ISO_SHA	OPL_ISO_SHA
+#define HW_ISO_SIZE	OPL_ISO_SIZE
+#else
+#define HW_ISO_SRC	OPL_ISO_HWA_SRC
+#define HW_ISO_SHA	OPL_ISO_HWA_SHA
+#define HW_ISO_SIZE	OPL_ISO_HWA_SIZE
+#endif
 static const opl_helper_t helpers[2] = {
 	{ OPL_GX, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", "/dev_hdd0/tmp/prism_opl3e_gx.bin",
 	  "/dev_flash/ps2emu/ps2gxemu_stage2.bin", "/dev_hdd0/tmp/prism_lr.cfg",
-	  "37af2057e0f95b3d63629313fe1c70b2c97a2fd00c65f1d4ec2e668f183cda6d" },
+	  "b0c5cdbd99df5ae55c2d6ebb0f9a478c8bdbeb4d4419551d18084d832268aa52",	/* 0.95: BT13+hold (opl_core.h) */
+	  OPL_ISO_SRC, OPL_ISO_SHA, OPL_ISO_SIZE },
 	{ OPL_HW, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", "/dev_hdd0/tmp/prism_opl3e_hw.bin",
 	  "/dev_flash/ps2emu/ps2hwemu_stage2.bin", "/dev_hdd0/tmp/prism_a01.cfg",
-	  "dd6e20b1fa216f525624c0e818adde23e9e8fca10e0427d99f03123a72892c98" },
+	  "d0b3941d7bdd1017f7cd4a3e26f4c26fc8dd3b4e2e80aee6c776d847360989b2",
+	  HW_ISO_SRC, HW_ISO_SHA, HW_ISO_SIZE },
 };
 
 int opl_emu_for(int family, int ps2_ok)
@@ -30,6 +47,24 @@ int opl_emu_for(int family, int ps2_ok)
 const opl_helper_t *opl_helper(int emu)
 {
 	return emu == OPL_GX ? &helpers[0] : emu == OPL_HW ? &helpers[1] : NULL;
+}
+
+
+int opl_iso_sha_known(const char *sha)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+		if (!strcmp(sha, helpers[i].iso_sha))
+			return 1;
+	return 0;
+}
+
+u64 opl_iso_size_for(int emu)
+{
+	const opl_helper_t *h = opl_helper(emu);
+
+	return h ? h->iso_size : 0;
 }
 
 int opl_trigger(char out[OPL_TRIG_SZ], int lun)

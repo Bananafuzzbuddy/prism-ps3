@@ -71,6 +71,12 @@ int vmc_delete(card_t *c, int si, char *why, int why_n);
 int vmc_export_psu(card_t *c, int si, const char *path, char *why, int why_n);
 int vmc_import_psu(const char *path, card_t *to, char *why, int why_n);
 int vmc_psu_name(const char *path, char *name, unsigned *files);	/* name[33]: the save's folder in the file; 0 = it is a .psu */
+/* 12-08 (the network settings page, netcnf.c): a PS2 save's files read whole, and the save written back with a
+ * changed set of files (unchanged ones keep their clusters and entries; one backup, one write; the card is reread) */
+typedef struct { char name[33]; u8 *data; u32 len; } vmc_file;
+int  vmc_ps2_files(card_t *c, int si, vmc_file *f, int max, char *why, int why_n);	/* how many, or -1 */
+void vmc_files_free(vmc_file *f, int n);
+int  vmc_ps2_rewrite(card_t *c, int si, const vmc_file *f, int n, const u8 stamp[8], char *why, int why_n);	/* stamp: vmc_stamp(now) */
 /* vmcnew.c (v0.79): a new, empty card file, and a card's name. Neither touches an existing card's bytes. */
 #define VMC_PS2_BYTES	8650752L	/* 16384 pages of 512 + 16 */
 #define VMC_PS1_BYTES	131072L
@@ -82,6 +88,7 @@ int  vmc_name_ok(const char *name, char *why, int why_n);	/* 0 = a card may be c
 int  vmc_same_name(const char *file, const char *name);
 int  vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_s, char *why, int why_n);
 int  vmc_rename(const char *dir, const char *old_file, const char *new_name, char *new_file, int new_file_n, char *why, int why_n);
+int  vmc_xmb_note(const char *file);	/* 12-12: put the card on the XMB's list when it is next in front (vmcxmb.c) */
 /* the ECC the PS2 card keeps for each 128 bytes (checked against every written page of the
  * owner's three cards, 6327 of 6327) */
 void vmc_ecc128(const u8 *chunk, u8 out[3]);

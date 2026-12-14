@@ -673,7 +673,7 @@ static void t_send_opl(void)
 		live_from(b);
 		vmc_add(SLOT1);
 		rc379 = k ? 0 : (s32)0x80010009;
-		r = ps2cap_send_opl();
+		r = ps2cap_send_opl(NULL);
 		snprintf(det, sizeof det, "send-opl, %s: syscall 379 called once, op 0x8202, 0x4F0 bytes, lv2's code returned", how);
 		ok(det, n379 == 1 && op_379 == 0x8202 && n_379 == PS2CAP_BLK_SZ && r == rc379, "not as the XMB calls it");
 		snprintf(det, sizeof det, "send-opl, %s: byte 0 is not 'P' when syscall 379 is called", how);
@@ -703,7 +703,7 @@ static void t_send_opl(void)
 		live_from(b);
 		vmc_add(SLOT1);
 		rc379 = k ? 0 : -5;
-		ps2cap_send_opl();
+		ps2cap_send_opl(NULL);
 		snprintf(det, sizeof det, "send-opl, a stale 'P', %s: still 'P', the file as it was", k ? "379 returns 0" : "379 refused");
 		ok(det, n379 == 1 && p_at_379 == 'P' && file_is(filei, sizeof filei), "changed");
 	}
@@ -715,7 +715,7 @@ static void t_send_opl(void)
 	live_from(b);
 	vmc_add(SLOT1);
 	mf_put(PS2CAP_SENT, rec, sizeof rec);
-	ps2cap_send_opl();
+	ps2cap_send_opl(NULL);
 	{
 		mf_t *f = mf_find(PS2CAP_SENT);
 
@@ -729,7 +729,7 @@ static void t_send_opl(void)
 	vmc_add(SLOT1);
 	emu_unpack(b, s);
 	put_file(PS2CAP_KIND_HW, s, PS2CAP_HW_SZ);
-	ps2cap_send_opl();
+	ps2cap_send_opl(NULL);
 	expect(b, 1, want);
 	d = first_diff(sent, want, PS2CAP_BLK_SZ);
 	ok("send-opl, kind 2: the rebuilt block is sent, byte 0 left alone", n379 == 1 && d < 0 && p_at_379 == 0 && file_is(filei, sizeof filei),
@@ -739,14 +739,14 @@ static void t_send_opl(void)
 	fresh();
 	put_file(0, NULL, 0);
 	n379 = 0;
-	ok("send-opl: no capture: not sent (no syscall 379), the file untouched", ps2cap_send_opl() == PS2CAP_NOT_SENT && n379 == 0
+	ok("send-opl: no capture: not sent (no syscall 379), the file untouched", ps2cap_send_opl(NULL) == PS2CAP_NOT_SENT && n379 == 0
 		&& file_is(filei, sizeof filei), "sent");
 	fresh();
 	synth(b, 85, 1);
 	live_from(b);
 	put_file(PS2CAP_KIND_GX, b, PS2CAP_BLK_SZ);	/* slot 1's card is not in savedata/vmc */
 	n379 = 0;
-	ok("send-opl: a capture that is not valid: not sent", ps2cap_send_opl() == PS2CAP_NOT_SENT && n379 == 0 && file_is(filei, sizeof filei), "sent");
+	ok("send-opl: a capture that is not valid: not sent", ps2cap_send_opl(NULL) == PS2CAP_NOT_SENT && n379 == 0 && file_is(filei, sizeof filei), "sent");
 	fresh();
 	synth(b, 86, 1);
 	live_from(b);
@@ -754,7 +754,7 @@ static void t_send_opl(void)
 	put_file(PS2CAP_KIND_GX, b, PS2CAP_BLK_SZ);
 	fake_time_rc = -1;
 	n379 = 0;
-	ok("send-opl: no clock: not sent (never a capture's own clock)", ps2cap_send_opl() == PS2CAP_NOT_SENT && n379 == 0, "sent");
+	ok("send-opl: no clock: not sent (never a capture's own clock)", ps2cap_send_opl(NULL) == PS2CAP_NOT_SENT && n379 == 0, "sent");
 }
 
 /* no valid capture: no syscall 379, the file untouched, the caller told */

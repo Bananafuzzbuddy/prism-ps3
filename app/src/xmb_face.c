@@ -442,12 +442,39 @@ done:
 	return r;
 }
 
+/* Only a missing file means on. Keep a failed stat distinct from either setting. */
+static int flag_on(const xmb_ops_t *o, const char *path)
+{
+	unsigned long long size;
+	int r = o->size(path, &size);
+
+	return r == XMB_MISSING ? 1 : r == 0 ? 0 : -1;
+}
+
+int xmb_auto_on(const xmb_ops_t *o) { return flag_on(o, XMB_NO_AUTO); }
+int xmb_combo_on(const xmb_ops_t *o) { return flag_on(o, XMB_NO_COMBO); }
+
+static int flag_toggle(const xmb_ops_t *o, const char *path)
+{
+	int on = flag_on(o, path);
+	if (on < 0)
+		return -1;
+	if ((on ? o->write(path, (const unsigned char *)"", 0) : o->unlink(path)) != 0)
+		return -1;
+	return flag_on(o, path) == !on ? 0 : -1;
+}
+
+int xmb_auto_toggle(const xmb_ops_t *o) { return flag_toggle(o, XMB_NO_AUTO); }
+int xmb_combo_toggle(const xmb_ops_t *o) { return flag_toggle(o, XMB_NO_COMBO); }
+
 int xmb_off(const xmb_ops_t *o, char *msg, int n)
 {
 	unsigned char *old = NULL, *out = NULL;
 	unsigned long long on = 0;
 	long tn = 0;
-	int had = 0, r = 0, any = 0;
+	int had = 0, r = 0, any = 0, flag_error = 0;
+	static const char *const flags[] = { XMB_NO_AUTO, XMB_NO_COMBO };
+	unsigned i;
 
 	xmb_recover(o);
 	if (o->exists(XMB_SCRIPT) && o->read(XMB_SCRIPT, &old, &on) != 0)
@@ -485,10 +512,24 @@ int xmb_off(const xmb_ops_t *o, char *msg, int n)
 	}
 	if (!r && (o->exists(XMB_MODULE) || o->exists(XMB_FONT) || o->exists(XMB_MARKER)))
 		r = -6;
+	for (i = 0; i < sizeof flags / sizeof flags[0]; i++)
+	{
+		int on = flag_on(o, flags[i]);
+		if (on == 1)
+			continue;
+		if (on == 0)
+			any = 1;
+		if (on < 0 || o->unlink(flags[i]) != 0 || flag_on(o, flags[i]) != 1)
+			flag_error = 1;
+	}
+	if (!r && flag_error)
+		r = -10;
 	logf_(o, "off", r);
 	if (r == -3 || r == -8)
 		snprintf(msg, n, r == -8 ? "/dev_hdd0/autoexec.bat could not be read: left alone. The face's files are deleted."
 			: "Prism's lines in /dev_hdd0/autoexec.bat are not whole: left alone. The face's files are deleted.");
+	else if (r == -10)
+		snprintf(msg, n, "Could not clear the Prism face settings.");
 	else if (r == -6)
 		snprintf(msg, n, "Off, but a face file in /dev_hdd0/plugins could not be deleted.");
 	else if (r)

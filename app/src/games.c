@@ -808,6 +808,7 @@ static const char *const dev_path[] = { "/dev_sd", NULL, "/dev_hdd0", "/dev_usb0
 void games_scan(void)
 {
 	unsigned i;
+	int oe;
 
 	n_games[P_PS1] = n_games[P_PS3] = n_games[P_PSP] = 0;
 	for (i = 0; i < sizeof dev_path / sizeof dev_path[0]; i++)
@@ -843,7 +844,8 @@ void games_scan(void)
 	/* 0.86: OPL for Prism (opl_core.h), on a CECHA / CECHB / CECHC / CECHE whose package carries OPL. 0.87 (G12, Bananafuzzbuddy
 	 * 12-01): ONE entry, shown when a card read holds a game OPL lists (scan_ps2 opl_card_holds_game). In GAMES_LIST too:
 	 * the XMB face starts it through the app's request (main.c start_req_read) */
-	n_games[P_PS2] = opl_add_entry(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE, opl_lun);
+	oe = opl_emu_offered();
+	n_games[P_PS2] = opl_add_entry(games[P_PS2], n_games[P_PS2], MAX_GAMES, oe, opl_iso_size_for(oe), opl_lun);
 	scan_disc_and_shortcuts();	/* v0.15 */
 }
 
