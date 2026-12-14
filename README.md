@@ -8,6 +8,8 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
 
 ## What it does
 
+**The full list of everything Prism does: [FEATURES.md](FEATURES.md).**
+
 - Lists PS1, PS2, PS3 and PSP games from the internal drive, USB storage and the console's card
   slots, with search and an A to Z strip, and starts them.
 - Copies a PS1, PS2 or PS3 game disc you own to storage, named by the game's title. A PS1 disc

@@ -1,0 +1,150 @@
+# Prism: the full feature list (0.95)
+
+One launcher for PS1, PS2, PS3 and PSP games on a PS3 with custom firmware (Cobra and webMAN MOD).
+
+**Which console is which:** "early models" means CECHA, CECHB, CECHC and CECHE (they play PS2 discs). "Other models" means CECHG and later, including slims. **Experimental** means limited testing.
+
+## Contents
+Game lists · Starting games · File and drive formats · PS2 from a card · OPL · PS2 netemu · PS2 online · Disc copying · Copying, moving, deleting · Memory cards and saves · PSP · Covers and looks · Prism face · Settings, help and logs · Safety
+
+## Game lists
+- PS1, PS2, PS3 and PSP games, each with its own list on one home screen
+- Reads the hard drive, USB storage and every card slot (SD, Memory Stick, CompactFlash) at the same time
+- Search by name
+- A to Z strip, with **L1/R1** to jump by letter
+- **SELECT** looks for games again
+- Every action is on the controller, with button hints at the bottom of the screen
+- On-screen keyboard for searches, card names and network settings
+- Game names looked up from the disc's code
+- "Clean" game names (optional): hides the code at the front of a file name
+- Continue: **Triangle** on the home screen lists your last five games
+- Shows how many times you started a game from Prism, and how long ago
+- The disc in the drive appears as a round disc with its cover
+- Says which folder to use when a list is empty
+
+## Starting games
+- PS1, PS2, PS3 and PSP games start from Prism
+- **PS3 games from USB** or the hard drive, as an ISO or a folder
+- PS3, PSP and PS1 games from the exFAT part of a card or from an exFAT USB drive (PSP from exFAT, and exFAT USB drives: not tried on a console)
+- Unmounts a leftover PS3 card game at start-up
+- Turns webMAN's Auto-Play off for you if it is on
+- Installs without checking your firmware number, and warns when a setup is untested
+
+## File and drive formats
+
+| Games | Formats | Cards and USB drives |
+|---|---|---|
+| PS1 | `.bin` (with its `.cue`), `.iso`, `.img` | FAT32 or exFAT |
+| PS2 | `.iso`, `.bin`, split `.iso.0`, `.iso.1` ...; `.zso` through OPL (not tried) | FAT32 or exFAT |
+| PS3 | `.iso`, split `.iso.0`, or a game folder | FAT32 or exFAT (folders cannot go to an exFAT card) |
+| PSP | `.iso`, `.cso` (`.iso` only on exFAT) | FAT32 or exFAT |
+
+FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exFAT.
+
+## PS2 from a card (early models)
+- Plays straight from the card, with nothing copied to the hard drive
+- exFAT card (folder `PS2ISO`) or FAT32 card (folder `PS2PRISM`)
+- Games over 4 GB on a FAT32 card, played from parts as one game
+- Every card slot works, and each game starts from the slot it is in
+- Uses your console's own PS2 memory cards, network, language and TV settings
+- One-time setup from Settings, and it can be removed from there
+- The setup updates itself when a new Prism carries a newer one
+- Adds card games to webMAN's PS2 list, one or all of them
+- Warns about a card adaptor that returns bad data, and leaves that slot alone
+
+## Open PS2 Loader for Prism (early models; this version untested on CECHA / CECHB)
+- One **OPL** entry listing the PS2 games on every card
+- `.iso`, `.bin` CD images (data track only) and `.zso`, in `CD`, `DVD`, `PS2PRISM` or `PS2ISO`
+- OPL's per-game settings and cheats
+- Saves to the console's own PS2 memory cards, never to your SD card
+- "Restart game" keeps every card listed
+- In-game reset is off by default, which fixes hangs at some intros
+- PS button menu with a DS3 or DS4
+- PAD emulator: use a DS3, DS4 or Guitar Hero / Rock Band guitar as a PS2 pad, per game (**experimental**)
+
+### Bluetooth DS4 in OPL (CECHC / CECHE only, **experimental**)
+- Wireless DS4 in games started through OPL
+- Two DS4s at once
+- Uses the pairing the console already has
+
+## PS2 on other models: the netemu patch (**experimental**, Evilnat 4.93, tested on PEX)
+- Patches your console's own PS2 emulator; installs, updates and removes from Settings
+- Keeps a backup of the original and checks every write
+- PS2 games from the hard drive or a USB drive (FAT32 tested)
+- USB headsets: game sound and microphone
+- Plug a headset in while the game is running (hot-plug)
+- Mic, Chat and Game volume levels in the PS button menu, saved between games
+- USB keyboards and mice in games that support them
+- USB hubs: headset, keyboard and mouse at the same time
+- Online play over Ethernet (not Wi-Fi)
+
+## PS2 online network settings
+- Edit a memory card's network settings from Prism: name, IP and DNS
+- Presets for community game servers, or type your own DNS
+- Up to 6 settings on a card, so you can keep one per service
+- Add a setting by copying one, and give each its own label
+- Backs up the card before writing
+- "PS2 online" on/off switch (netemu consoles)
+
+## Copying your own discs
+- Copies PS1, PS2 and PS3 discs, named by title
+- PS1 becomes `.bin` and `.cue`, PS2 an `.iso`, PS3 a folder
+- **Splits big PS2 games for you:** a game over 4 GB ripped or copied to a FAT32 card is split into parts automatically; to exFAT it stays one whole file
+- Choose the destination; each device shows its free space, or why it cannot take the game
+- Continues by itself when you reinsert a disc
+- Circle stops a copy, and a stopped or failed copy leaves nothing behind
+- Tells you if part of a disc could not be read
+
+## Copying, moving and deleting games
+- Between the hard drive, USB drives and cards, including card to card
+- Several games at once: mark with **R2**, then **Square**
+- Move: the copy is read back and compared before the original is deleted
+- Keep PS2 games on a USB drive (they only start from USB with the netemu patch)
+- Delete one game or many, including from exFAT cards and drives, after two questions
+
+## Memory cards and saves
+- View saves, with their spinning 3D icons
+- Copy and delete saves
+- Move a save out to a `.psu` and take it off the card, if you choose
+- Switch between cards with **L1/R1**, and reread them with **SELECT**
+- **START** opens the menu for new cards and renaming
+- Make new PS2 cards (identical to ones the console makes) and PS1 cards
+- Rename cards
+- Export saves as `.psu` files to USB or a card (`PS2SAVES` folder), and import them
+- `.psu` files work with uLaunchELF and PCSX2 tools
+- Backs up a card before changing it
+- New cards show up in the XMB's Memory Card Utility after you quit Prism
+
+## PSP
+- Plays straight from a card, with no copy on the hard drive
+- Choose the Minis or Remaster launcher, for all games or per game
+- PPSSPP support if you have the PS3 port installed: per game or as the default
+- With PPSSPP build 314 or later, the game starts directly
+
+## Covers and looks
+- Game covers found by the disc's code and the game's own icon (Prism ships none)
+- Remove a wrong cover and search again
+- 60 fps menus, with an older drawing mode if your screen stays black (hold **L1 + R1** at start)
+- Prism's own menu sounds, with an off switch
+- Moving background on loading screens, so you can tell it has not frozen
+- Tiny Tees, a small nine-hole PS2 mini golf game, included
+
+## Prism face at start-up (optional, **experimental**, tested on one console)
+- Prism opens full screen after you sign in and when you come back from a game
+- Games start straight from it
+- Choose to open by itself, or with **L1 + R1**
+- Hold **L1** while signing in to skip it
+
+## Settings, help and logs
+- Help pages on the console
+- Shows console type, webMAN status, storage devices and free space
+- "Check the console again"
+- "Write logs, copy to USB" for bug reports, with no console ID, serial number or account details
+- Terms of use shown on first start
+
+## Safety
+- Flash is written only if you install the netemu patch
+- Everything Prism adds can be taken out from Settings
+- Your games, copies and memory cards stay if you delete Prism
+
+Tested on a small number of consoles. See the release notes for what has been tried where.
