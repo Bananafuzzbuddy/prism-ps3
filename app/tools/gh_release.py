@@ -1,5 +1,5 @@
 """GitHub releases for Bananafuzzbuddy/prism-ps3. The token comes in GH_TOKEN (from the credential manager) and is never
-printed.   python gh_release.py list | create <ver> <commit sha>"""
+printed.   python gh_release.py list | create <ver> <commit sha> | update <ver> <commit sha> (a draft only)"""
 import json
 import os
 import sys
@@ -44,5 +44,27 @@ elif sys.argv[1] == "create":
     print("created draft %s, tag %s at %s" % (r["id"], r["tag_name"], sha[:7]))
     z = os.path.join(OUT, "Prism_%s.zip" % ver)
     up = "https://uploads.github.com/repos/Bananafuzzbuddy/prism-ps3/releases/%d/assets?name=Prism_%s.zip" % (r["id"], ver)
+    a = call(up, open(z, "rb").read(), "application/zip")
+    print("asset %s: %d bytes (local %d), state %s" % (a["name"], a["size"], os.path.getsize(z), a["state"]))
+elif sys.argv[1] == "update":
+    # 2026-12-13: a DRAFT only (refused otherwise): new target commit and notes, and its zip replaced. Stays a draft.
+    ver, sha = sys.argv[2], sys.argv[3]
+    notes = open(os.path.join(OUT, "RELEASE_NOTES_%s.md" % ver), encoding="utf-8").read()
+    thanks = open(os.path.join(OUT, "..", "repo", "THANKS.md"), encoding="utf-8").read().strip()
+    if "(what is new goes here)" in notes or thanks not in notes:
+        sys.exit("the release notes are not ready: run mk_release.py again")
+    rel = [r for r in call(API + "/releases") if r["tag_name"] == "v" + ver]
+    if len(rel) != 1 or not rel[0]["draft"]:
+        sys.exit("no single DRAFT release for v%s: nothing changed" % ver)
+    r = rel[0]
+    r = call(API + "/releases/%d" % r["id"], json.dumps({"target_commitish": sha, "body": notes, "draft": True}).encode(), method="PATCH")
+    print("updated draft %s, tag %s at %s, draft %s" % (r["id"], r["tag_name"], sha[:7], r["draft"]))
+    name = "Prism_%s.zip" % ver
+    for a in r["assets"]:
+        if a["name"] == name:
+            call(API + "/releases/assets/%d" % a["id"], method="DELETE")
+            print("old asset %s deleted" % name)
+    z = os.path.join(OUT, name)
+    up = "https://uploads.github.com/repos/Bananafuzzbuddy/prism-ps3/releases/%d/assets?name=%s" % (r["id"], name)
     a = call(up, open(z, "rb").read(), "application/zip")
     print("asset %s: %d bytes (local %d), state %s" % (a["name"], a["size"], os.path.getsize(z), a["state"]))

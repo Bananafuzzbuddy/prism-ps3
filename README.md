@@ -51,7 +51,8 @@ Prism can install a patched version of your console's own PS2 emulator (netemu),
 - PS2 games from the internal drive or USB storage
 
 **Limits:**
-- Evilnat 4.93 PEX only.
+- Evilnat 4.93 only (tested on PEX): Prism checks the netemu itself and changes nothing on any other. How to
+  install, update and remove it: [INSTALL.md](INSTALL.md), "PS2 netemu".
 - PS2 online needs an ethernet cable. Wi-Fi doesn't work (yet).
 - SOCOM intro and cutscene audio can lag when run from USB. A fix is being worked on.
 - With a USB keyboard plugged in, game audio can lag a bit more (seen in SOCOM II with a headset). Unplug the keyboard
