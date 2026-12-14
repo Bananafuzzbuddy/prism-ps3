@@ -33,7 +33,10 @@ Read `TERMS.md` (in the download: `0 - READ FIRST - TERMS.txt`) before you insta
    This adds a few lines to `/dev_hdd0/onxmb.bat` and copies two small files to the internal drive.
    Nothing is written to the console's system memory, and Settings can take it out again.
    Starting a PS2 game from the card afterwards copies nothing to the internal drive.
-9. Settings, Help answers the common questions.
+9. Optional, off by default: "Prism face" in Settings shows Prism's games full screen after you sign in, instead of
+   the XMB (it needs webMAN MOD). It has been tested on one console only (Evilnat 4.93 CEX, Cobra 8.5); elsewhere Prism
+   warns first that it may freeze the XMB at start-up. Hold L1 while signing in to keep it off for that start.
+10. Settings, Help answers the common questions.
 
 ## PS2 netemu (experimental): PS2 games on consoles without PS2 hardware
 

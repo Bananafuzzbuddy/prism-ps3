@@ -47,6 +47,7 @@ elif sys.argv[1] == "create":
     a = call(up, open(z, "rb").read(), "application/zip")
     print("asset %s: %d bytes (local %d), state %s" % (a["name"], a["size"], os.path.getsize(z), a["state"]))
 elif sys.argv[1] == "update":
+    # (tag_name is sent again: a PATCH without it left the draft "untagged-...", 12-13)
     # 2026-12-13: a DRAFT only (refused otherwise): new target commit and notes, and its zip replaced. Stays a draft.
     ver, sha = sys.argv[2], sys.argv[3]
     notes = open(os.path.join(OUT, "RELEASE_NOTES_%s.md" % ver), encoding="utf-8").read()
@@ -57,7 +58,7 @@ elif sys.argv[1] == "update":
     if len(rel) != 1 or not rel[0]["draft"]:
         sys.exit("no single DRAFT release for v%s: nothing changed" % ver)
     r = rel[0]
-    r = call(API + "/releases/%d" % r["id"], json.dumps({"target_commitish": sha, "body": notes, "draft": True}).encode(), method="PATCH")
+    r = call(API + "/releases/%d" % r["id"], json.dumps({"tag_name": "v" + ver, "target_commitish": sha, "body": notes, "draft": True}).encode(), method="PATCH")
     print("updated draft %s, tag %s at %s, draft %s" % (r["id"], r["tag_name"], sha[:7], r["draft"]))
     name = "Prism_%s.zip" % ver
     for a in r["assets"]:
