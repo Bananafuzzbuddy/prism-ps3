@@ -107,16 +107,26 @@ cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
 # 0.95 (Bananafuzzbuddy 12-13): the E01's helper is the BT session's BT13+hold (lr_opl_bt13h_g5 b0c5cdbd = BT13 0dc9444c + LR_GXHOLD, the USB plug-in freeze fix: Bluetooth DS4 + the PS-button
 # menu in one; no key file = no Bluetooth at all), ship set release_095 (= release_093's carriers and A01 helper + bt13).
 # m17pb (0.93-0.94) is superseded for gx; so is the 0.95 test builds' separate BT10 slot (prism_opl_gx_bt.bin).
-OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_096rc}"
+# 0.95.2: release_0952 = release_096rc + lr_opl_bt13a_rc2_hw (Bluetooth for the CECHA / CECHB, setup/prism_opl_hw_bt.bin): taken only by a start
+# with Bluetooth on; every other A01 start keeps lr_opl_5hf_hw.
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_0952}"
 OPL_ISO_SHA="d1384256f2b73c0b11a786a3cc575e4428eccc43da3a46065a1044f8a734242c"
 OPL_ISO_HWA_SHA="2069cf65c6c5a9561001b5bd8e2fad0049be7767cea781a2150cb4da8a0131d2"
-for k in "g5:gx:bt15b" "hw:hw:5hf"; do
+for k in "g5:gx:bt15b" "hw:hw:5hf" "hw:hw_bt:bt13a_rc2"; do
     T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; V="${r#*:}"
-    WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
+    if [ "$V" = bt13a_rc2 ] && [ ! -f "$HERE/../out/lr_opl_${V}_$T.tested" ]; then
+        # (12-16: Bananafuzzbuddy's decision to ship it as "limited testing": the PC gate passed, and an A01 tester ran the earlier build bt11a_t1 on a
+        # CECHA. Its .tested was written on that decision, not after a console run of these bytes.) Without it: a test package only
+        [ "${A01_CANDIDATE:-0}" = 1 ] || { echo "lr_opl_${V}_$T has no .tested (no console run yet): A01_CANDIDATE=1 builds a test package"; exit 1; }
+        echo "TEST PACKAGE: lr_opl_${V}_$T is PC-gated only, not run on a console"
+        WANT_O=48a5b1d65ce245b0f23fb503eb1da9266a250c54ad638355b528656c47e05570
+    else
+        WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
+    fi
     HAVE_O="$(sha256sum "$OPL_SHIP/lr_opl_${V}_$T.bin" | cut -c1-64)"
     [ "${#WANT_O}" = 64 ] || { echo "lr_opl_${V}_$T.tested is not 64 hex digits"; exit 1; }
     SUPERS="lr_opl_$T lr_opl_3e_$T"
-    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw"
+    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw lr_opl_bt11a_t1_hw"
     [ "$T" = g5 ] && SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5 lr_opl_bt13h_g5 lr_opl_bt14_g5"
     for s in $SUPERS; do
         X="$(cat "$HERE/../out/$s.tested")"
@@ -206,9 +216,10 @@ if [ "$NE_OWN" = 1 ]; then
     cp "$NP" "$B/pkg/USRDIR/setup/ne56rel.nepatch"
     # 0.95.1 (12-15): the patch file is PINNED (0.95's). It came from the live lr/netemu/cheats folder before, and a bench change
     # there (Area 51, 12-14, never in any notes) got into RC1 and RC2. A new patch = a new pinned copy here, with its credit.
-    CHT="$HERE/pins/prism_ne_095.cht"
-    CHT_SHA=0ddf4b0f4c3730d352b26207a0802c8ae00cdf4979bda37e392c98dea19b40b5
-    [ "$(sha256sum "$CHT" | cut -c1-64)" = "$CHT_SHA" ] || { echo "prism_ne_095.cht is not the pinned one ($CHT_SHA)"; exit 1; }
+    # 0.95.2: + Area 51 (USA) Online, SLUS_205.95, by Adm Cristian (PS2 Online list; credited in NOTICE.md and THANKS.md)
+    CHT="$HERE/pins/prism_ne_0952.cht"
+    CHT_SHA=3affc4dc2e3a9dcb7f9e9c443b0881ac8fa6f9caba4eabe9e0db1b37bd1edf69
+    [ "$(sha256sum "$CHT" | cut -c1-64)" = "$CHT_SHA" ] || { echo "prism_ne_0952.cht is not the pinned one ($CHT_SHA)"; exit 1; }
     cp "$CHT" "$B/pkg/USRDIR/setup/prism_ne.cht"
 fi
 if find "$B/pkg" -iname '*.self' -path '*netemu*' -o -iname 'keys' -o -iname 'ldr_curves' | grep -q . && [ "$NE_SHIP" != 1 ]; then echo "a netemu SELF or a key file is in the package: refused"; exit 1; fi

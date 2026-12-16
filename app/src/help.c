@@ -121,7 +121,7 @@ static const topic_t topics[] = {
 	  "Games started in OPL save to the console's own PS2 memory cards. OPL never writes to the card.\n"
 	  "Quitting OPL or a game goes back to the XMB.\n"
 	  "OPL's GSM (video modes) does not work on a CECHC / CECHE: 480p freezes games. Leave it off.\n"
-	  "On a CECHA / CECHB, OPL has not been tested on a console yet. Please report how it goes." },
+	  "Bluetooth DS4 in OPL is new on a CECHA / CECHB and little tested. Please report how it goes." },
 	{ "The picture is wrong, or Prism closes by itself",
 	  "Prism draws with the console's graphics chip. If the screen stays black or looks broken, quit "
 	  "to the XMB and start Prism again while holding L1 and R1: it then draws the old, slower way.\n"

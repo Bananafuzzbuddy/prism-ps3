@@ -25,7 +25,7 @@
 #define HW_ISO_SHA	OPL_ISO_HWA_SHA
 #define HW_ISO_SIZE	OPL_ISO_HWA_SIZE
 #endif
-static const opl_helper_t helpers[2] = {
+static const opl_helper_t helpers[3] = {
 	{ OPL_GX, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", "/dev_hdd0/tmp/prism_opl3e_gx.bin",
 	  "/dev_flash/ps2emu/ps2gxemu_stage2.bin", "/dev_hdd0/tmp/prism_lr.cfg",
 	  "35e8d69d1d4dcada25be1aa4da0d378920ec6798200bd39ed9cf6997cad2d5e3",	/* next update: BT15b = BT13+hold + the first-press fix + fix C (opl_core.h) */
@@ -33,6 +33,12 @@ static const opl_helper_t helpers[2] = {
 	{ OPL_HW, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", "/dev_hdd0/tmp/prism_opl3e_hw.bin",
 	  "/dev_flash/ps2emu/ps2hwemu_stage2.bin", "/dev_hdd0/tmp/prism_a01.cfg",
 	  "d0b3941d7bdd1017f7cd4a3e26f4c26fc8dd3b4e2e80aee6c776d847360989b2",
+	  HW_ISO_SRC, HW_ISO_SHA, HW_ISO_SIZE },
+	/* 0.95.2: the CECHA / CECHB helper WITH Bluetooth (lr_opl_bt13a_rc2_hw: 5hf + BT13 + the first-press and exit fixes).
+	 * Only a start with Bluetooth on takes it: with the setting off, or no paired pad, the A01 gets 5hf above as in 0.95.1 */
+	{ OPL_HW, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw_bt.bin", "/dev_hdd0/tmp/prism_opl_bt_hw.bin",
+	  "/dev_flash/ps2emu/ps2hwemu_stage2.bin", "/dev_hdd0/tmp/prism_a01.cfg",
+	  "48a5b1d65ce245b0f23fb503eb1da9266a250c54ad638355b528656c47e05570",
 	  HW_ISO_SRC, HW_ISO_SHA, HW_ISO_SIZE },
 };
 
@@ -47,6 +53,11 @@ int opl_emu_for(int family, int ps2_ok)
 const opl_helper_t *opl_helper(int emu)
 {
 	return emu == OPL_GX ? &helpers[0] : emu == OPL_HW ? &helpers[1] : NULL;
+}
+
+const opl_helper_t *opl_helper_bt(int emu)
+{
+	return emu == OPL_HW ? &helpers[2] : opl_helper(emu);
 }
 
 

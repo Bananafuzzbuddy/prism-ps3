@@ -171,7 +171,7 @@ static int ensure(const char *src, const char *dst, const char *sha, const char 
 	return -1;
 }
 
-/* 0.95 (BT13, opl_core.h): Bluetooth for THIS start is the key file. gxemu only: setting on = the key made again from the
+/* 0.95 (BT13, opl_core.h): Bluetooth for THIS start is the key file (0.95.2: hwemu too). Setting on = the key made again from the
  * registry now (a re-paired DS4 gets its new key; no paired DS4 = no file); setting off = any key file deleted, so one
  * left by an older Prism or a bench cannot turn Bluetooth on behind the user. 1 = Bluetooth on for this start,
  * 0 = off, -1 = off but the key file could not be deleted (the start is refused) */
@@ -180,7 +180,7 @@ static int bt_for_start(const opl_helper_t *h)
 	sysFSStat st;
 	int k;
 
-	if (!h || h->emu != OPL_GX)
+	if (!h)
 		return 0;
 	if (opl_bt_on())
 	{
@@ -327,7 +327,9 @@ int opl_start(const game_t *g, void (*hand_over)(void), char *why, int n)
 		snprintf(why, n, "the Bluetooth key file could not be deleted (Bluetooth DS4 is off)");
 		return -68;
 	}
-	olog("start: lun %d, %s%s", lun, h->emu == OPL_HW ? "hwemu (OPL has never run on a CECHA / CECHB)" : "gxemu",
+	if (bt > 0)
+		h = opl_helper_bt(h->emu);	/* 0.95.2: the CECHA / CECHB has a helper of its own for Bluetooth */
+	olog("start: lun %d, %s%s", lun, h->emu == OPL_HW ? "hwemu" : "gxemu",
 		bt ? ", Bluetooth DS4 on" : "");
 	/* 1 */
 	r = files_for(h, why, n);
@@ -405,7 +407,10 @@ void opl_remove(void)
 	if (map_left)
 		return;		/* the stage2 path still reads the OPL helper: deleted, it would read as nothing until a restart */
 	for (e = OPL_GX; e <= OPL_HW; e++)
+	{
 		sysFsUnlink(opl_helper(e)->dst);
+		sysFsUnlink(opl_helper_bt(e)->dst);	/* 0.95.2 */
+	}
 	sysFsUnlink("/dev_hdd0/tmp/prism_opl_bt_gx.bin");	/* the 0.95 test builds' separate BT10 copy */
 	sysFsUnlink(BT_KEY_FILE);				/* 0.95: the setting goes with the setup */
 }

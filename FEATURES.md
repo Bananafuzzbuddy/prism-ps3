@@ -1,4 +1,4 @@
-# Prism: the full feature list (0.95.1)
+# Prism: the full feature list (0.95.2)
 
 One launcher for PS1, PS2, PS3 and PSP games on a PS3 with custom firmware (Cobra and webMAN MOD).
 
@@ -52,7 +52,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Adds card games to webMAN's PS2 list, one or all of them
 - Warns about a card adaptor that returns bad data, and leaves that slot alone
 
-## Open PS2 Loader for Prism (early models; this version untested on CECHA / CECHB)
+## Open PS2 Loader for Prism (early models; limited testing on CECHA / CECHB)
 - One **OPL** entry listing the PS2 games on every card
 - `.iso`, `.bin` CD images (data track only) and `.zso`, in `CD`, `DVD`, `PS2PRISM` or `PS2ISO`
 - OPL's per-game settings and cheats
@@ -62,7 +62,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - PS button menu with a DS3 or DS4
 - PAD emulator: use a DS3, DS4 or Guitar Hero / Rock Band guitar as a PS2 pad, per game (**experimental**)
 
-### Bluetooth DS4 in OPL (CECHC / CECHE only, **experimental**)
+### Bluetooth DS4 in OPL (early models, **experimental**; limited testing on CECHA / CECHB)
 - Wireless DS4 in games started through OPL
 - Two DS4s at once
 - Uses the pairing the console already has
@@ -82,6 +82,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Online play over Ethernet (not Wi-Fi)
 
 ## PS2 online network settings
+- Online patches for Metal Gear Solid 3 Subsistence (disc 2) and Area 51 (USA, not yet played online by us), used by themselves on netemu consoles
 - Edit a memory card's network settings from Prism: name, IP and DNS
 - Presets for community game servers, or type your own DNS
 - Up to 6 settings on a card, so you can keep one per service
@@ -142,7 +143,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Help pages on the console
 - Shows console type, webMAN status, storage devices and free space
 - "Check the console again"
-- **"Repair a DS4 at the XMB"**: removes false DS4 entries that 0.95 could cause (CECHC / CECHE on 4.93), only when you choose it
+- **"Repair a DS4 at the XMB"**: removes false DS4 entries that 0.95 could cause (early models on 4.93), only when you choose it
 - Wakes up a Bluetooth DS4 that does nothing at the XMB, each time the XMB starts (with PS2 play set up)
 - "Write logs, copy to USB" for bug reports, with no console ID, serial number or account details
 - Terms of use shown on first start

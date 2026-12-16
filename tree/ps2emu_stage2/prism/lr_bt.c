@@ -197,7 +197,7 @@ static struct bt_s
 #endif
 #if LR_BT >= 7
 	f_desc_t dat_o, up_o;
-#if defined(LR_BT_EXITFIX)
+#if defined(LR_BT_EXITFIX) && !defined(PS2HWEMU)
 	f_desc_t exl_o;
 #endif
 	u64 hold[BT_NHOLD];
@@ -445,7 +445,7 @@ static void __attribute__((noinline)) bt_release(u32 h)
 	}
 }
 
-#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+#if defined(LR_BT_UPFIX)
 static void bt_kick(u32 h);
 #endif
 PS2EMU_HOOKED_FUNCTION(u64, bt_data, (u64 msg))
@@ -464,7 +464,7 @@ PS2EMU_HOOKED_FUNCTION(u64, bt_data, (u64 msg))
 #else
 				bt_rec(1, (u16)h, (u8)k, 0, 0);
 #endif
-#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+#if defined(LR_BT_UPFIX)
 				bt_kick(h);
 #endif
 				return 0;
@@ -483,11 +483,19 @@ PS2EMU_HOOKED_FUNCTION(u64, bt_up, (u64 msg))
 	return r;
 }
 
-#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+#if defined(LR_BT_UPFIX)
 /* XR3s (12-14): the first-press stall. 0x2154A0(handle, 1) = the ACL-in callback that sends the DM's link-up; it does
  * so only for a state-2 record, once (+0x15 bit0). The DS4's first packet comes before the record is state 2 */
+#if defined(PS2HWEMU)
+#define BT_DMCC		0x1498B8	/* (bd, handle, x): the DM's connection-complete handler: the record -> state 2 */
+#else
 #define BT_DMCC		0x2138F4	/* (bd, handle, x): the DM's connection-complete handler: the record -> state 2 */
+#endif
+#if defined(PS2HWEMU)
+#define BT_ACLUP	0x14B638
+#else
 #define BT_ACLUP	0x2154A0
+#endif
 static f_desc_t bt_cc_o, bt_aclup_f = { (void *)BT_ACLUP, (void *)TOC };
 
 static void __attribute__((noinline)) bt_kick(u32 h)
@@ -919,6 +927,32 @@ PS2EMU_HOOKED_FUNCTION(void, bt_exl, (void))
 }
 #endif
 
+#if defined(LR_BT_EXITFIX) && defined(PS2HWEMU)
+/* fix C on ps2_emu (12-15): every exit goes through 0x1F03C(mode). It copies the 16 x BD_ADDR_T at S + 0x21C (S = 0x500D68)
+ * into the message for the XMB, which saves an unknown one as a DS3 = a DS4 dead at the XMB. 0x1FC8C puts each pad added
+ * at run time there. The key-file addresses are taken out before the original runs */
+#define BT_EXL		0x1F03C
+static f_desc_t bt_exl_o;
+
+PS2EMU_HOOKED_FUNCTION(u64, bt_exl, (u64 mode))
+{
+	const u64 *q = (const u64 *)bt_key;
+	u64 l = 0x500F84 + 15 * 8;
+	int i, k;
+
+	__asm__ volatile("" : "+r"(l));
+	for (i = 16; i; i--, l -= 8)
+		for (k = 0; k < 3 * BT_KEYS; k += 3)	/* an unused key is all zero: it matches an empty slot, no change */
+		{
+			u64 t = *(volatile u64 *)l ^ q[k];
+
+			if ((((t << 48) | (t >> 16)) & ~0xFFULL) == 0)	/* all but byte 5 (padding) */
+				*(volatile u64 *)l = 0;
+		}
+	return ((bt_f1)(void *)&bt_exl_o)(mode);
+}
+#endif
+
 static void __attribute__((noinline)) bt_hook(u64 a, void *f, f_desc_t *o)
 {
 	hook_function(a, f, o);
@@ -945,11 +979,14 @@ int lr_bt_install(void)
 #if LR_BT >= 7
 		{ BT_DATA, 0xF821FF81, 0x7C0802A6, 0xFBC10070, 0xFBE10078 },
 		{ BT_LINKUP, 0xF821FF71, 0x7C0802A6, 0xFB810070, 0xFBA10078 },
-#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+#if defined(LR_BT_UPFIX)
 		{ BT_DMCC, 0xF821FF71, 0x7C0802A6, 0xFB810070, 0xFBA10078 },
 #endif
 #if defined(LR_BT_EXITFIX) && LR_BT >= 7 && !defined(PS2HWEMU)
 		{ BT_EXL, 0xE962A020, 0x7C0802A6, 0xF821FF61, 0xF80100B0 },
+#endif
+#if defined(LR_BT_EXITFIX) && defined(PS2HWEMU)
+		{ BT_EXL, 0xF821F8F1, 0x7C0802A6, 0xFBC10700, 0xEBC28B58 },
 #endif
 #endif
 #endif
@@ -1048,9 +1085,13 @@ int lr_bt_install(void)
 #if LR_BT >= 7
 	bt_hook(BT_LINKUP, bt_up, &S.up_o);
 	bt_hook(BT_DATA, bt_data, &S.dat_o);
-#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+#if defined(LR_BT_UPFIX)
 	bt_hook(BT_DMCC, bt_cc, &bt_cc_o);
-#if defined(LR_BT_EXITFIX) && LR_BT >= 7
+#if defined(LR_BT_EXITFIX) && defined(PS2HWEMU)
+	lr_log("bt: XR3s link-up fix in\n");
+	bt_hook(BT_EXL, bt_exl, &bt_exl_o);
+	lr_log("bt: exit fix in\n");
+#elif defined(LR_BT_EXITFIX) && LR_BT >= 7
 	bt_hook(BT_EXL, bt_exl, &S.exl_o);
 #else
 	lr_log("bt: XR3s link-up fix in\n");

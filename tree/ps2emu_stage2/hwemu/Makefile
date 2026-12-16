@@ -73,6 +73,28 @@ $(filter ../prism/%,$(OBJS)): CFLAGS += -mtraceback=no
 endif
 endif
 
+# A01 BT (BT session 12-14, room probe): BT13 lean on ps2_emu
+ifeq ($(LR_BT),10)
+CFLAGS += -DLR_BT=10 -DLR_NOSNAP=1 -fno-asynchronous-unwind-tables -mtraceback=no
+OBJS += ../prism/lr_bt.o
+endif
+# scratch 12-15: the XR3s link-up fix on ps2_emu
+ifeq ($(LR_BT_EXITFIX),1)
+CFLAGS += -DLR_BT_EXITFIX=1
+endif
+ifeq ($(LR_BT_UPFIX),1)
+CFLAGS += -DLR_BT_UPFIX=1
+# room for the fix in the lean + hub fix line: only the logger and the census change code shape
+ifeq ($(LR_BT_LEAN),1)
+../prism/lr_log.o: CFLAGS += -O1
+../prism/lr_usbcen.o: CFLAGS += -fno-shrink-wrap
+endif
+endif
+ifeq ($(LR_BT_LEAN),1)
+CFLAGS += -DBT_LEAN=1 -mno-sum-in-toc
+$(filter ../prism/%,$(OBJS)): CFLAGS += -fno-tree-ch -fno-move-loop-invariants
+endif
+
 all: $(OUTPUT)
 	@cp $(OUTPUT) ../../../BIN
 	@rm -f *.o *.elf *.map ../../ps2emu/src/*.o ../../lv1/src/*.o ../../debug/src/*.o

@@ -41,7 +41,7 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
   through Prism's OPL entry.
 - PS2 network settings on a memory card, edited in Prism's Memory Cards (name, IP, DNS), for PS2 online games.
 - Memory cards Prism makes show up in the XMB's Memory Card Utility after you quit Prism.
-- Bluetooth DS4 in OPL games (**experimental**, CECHC / CECHE only): see "Bluetooth DS4" below.
+- Bluetooth DS4 in OPL games (**experimental**, CECHA / CECHB / CECHC / CECHE): see "Bluetooth DS4" below.
 - USB devices in PS2 games on consoles without PS2 hardware (**experimental**): see below.
 
 ### USB devices in PS2 games (experimental)
@@ -64,14 +64,16 @@ Prism can install a patched version of your console's own PS2 emulator (netemu),
 
 ### Bluetooth DS4 (experimental)
 
-On a CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started through Prism's OPL entry.
+On a CECHA, CECHB, CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started through Prism's OPL entry.
 1. Pair the DS4 with the PS3 first: connect it with a USB cable at the XMB, then unplug it.
 2. In Prism's Settings, turn on "Bluetooth DS4 in OPL (experimental)". Prism reads the pairing from the console
    (it never leaves the console) and again at every OPL start, so a DS4 paired again later just works.
 3. Open Prism, start the OPL entry in the PS2 list, pick the game, and press the DS4's PS button once the game is up.
 
 **Limits:**
-- CECHC / CECHE only, and only for games started through Prism's OPL entry: not for games Prism starts directly.
+- CECHA / CECHB (new in 0.95.2): limited testing. On a tester's CECHA a DS4 connected on the second try and a DualSense worked, with an
+  earlier test build. Please report how it goes.
+- Only for games started through Prism's OPL entry: not for games Prism starts directly.
   Other PS3 models: future implementation.
 - Tested on one console with two DS4s (v2) at once in one game (WWE), with the PS button menu.
 - A DS4 paired with another console (a PS4 too) has to be paired with this PS3 again.
@@ -80,7 +82,7 @@ On a CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started throu
 
 ### Known issues
 
-- The OPL build in this version (M17) is untested on CECHA / CECHB consoles. If OPL games misbehave there, please
+- The OPL build in this version (M17) has had limited testing on CECHA / CECHB consoles. If OPL games misbehave there, please
   report it (Prism's Settings, "Write logs, copy to USB").
 
 - Do not plug in controllers while a game is launching from the OPL menu (it can freeze the console); plug them in
@@ -153,9 +155,10 @@ on, Prism's Settings screen turns it off for you with one choice.
 
 Building needs the ps3dev toolchain and PSL1GHT under Linux or WSL; `app/tools` has the notes. The
 build has only ever been run on the author's PC, so expect to adjust paths. The helper is
-reproducible. The CECHC / CECHE helper 0.95.1 ships for OPL games (`out/lr_opl_bt15b_g5.bin`) is
+reproducible. The CECHC / CECHE helper Prism ships for OPL games (`out/lr_opl_bt15b_g5.bin`) is
 `LR_OPL=1 LR_REL=1 LR_HUBFIX=1 LR_REL_PB=1 LR_BT=10 LR_BT_LEAN=1 LR_GXHOLD=1 LR_BT_UPFIX=1 LR_BT_EXITFIX=1 bash build.sh <copy of tree> 5 lr_opl_bt15b_g5`,
-byte for byte (checked 2026-12-15).
+byte for byte (checked 2026-12-16). The CECHA / CECHB has two: `out/lr_opl_5hf_hw.bin` is `LR_OPL=1 LR_HUBFIX=1 bash build_hw.sh <copy of tree> 5 lr_opl_5hf_hw`,
+and the one for Bluetooth, `out/lr_opl_bt13a_rc2_hw.bin`, adds `LR_BT=10 LR_BT_LEAN=1 LR_BT_UPFIX=1 LR_BT_EXITFIX=1` (both checked 2026-12-16).
 
 The netemu patch rebuilds byte for byte from `ne/` with ps3dev's ppu-gcc and your own console's stock
 `ps2_netemu.elf` (4.93, sha1 e92af025…): `bash ne/build_ne.sh ne/out`, then `ne/tools/ne_patch.py` and

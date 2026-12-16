@@ -1,6 +1,6 @@
 /* 12-15: SETTINGS "Repair a Bluetooth DS4 at the XMB" (ctlfix_core.h: what is wrong and the rule). Prism only reads the
  * registry. The write is made by USRDIR/ctlfix.sprx through the XMB's own call, once, after the user said yes AND left
- * Prism. CECHC / CECHE on 4.93, and only with a Bluetooth helper that does not make the records again. */
+ * Prism. CECHA / B / C / E on 4.93, and only with a Bluetooth helper that does not make the records again. */
 #ifndef PRISM_APP_CTLFIX_H
 #define PRISM_APP_CTLFIX_H
 #include "ctlfix_core.h"

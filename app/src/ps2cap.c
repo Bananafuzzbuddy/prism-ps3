@@ -314,7 +314,7 @@ int ps2cap_send_opl(const unsigned char *ctl)
 		return PS2CAP_NOT_SENT;
 	}
 	ps2cap_reset(ob, now);
-	if (ctl && k == PS2CAP_KIND_GX)
+	if (ctl)	/* 0.95.2: a CECHA / CECHB block too: rebuilt, it has the same list at +0x98 (ps2cap_core.c ps2cap_hw_map 0x098) */
 	{
 		/* 12-13: the capture's Bluetooth controller list can predate a DS4 paired since; the live one goes in */
 		memcpy(ob + BT_CTL_BLK_OFF, ctl, BT_CTL_BYTES);

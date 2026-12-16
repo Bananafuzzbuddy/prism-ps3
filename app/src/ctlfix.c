@@ -25,6 +25,7 @@
 static const char *const fixc_sha[] =
 {
 	"35e8d69d1d4dcada25be1aa4da0d378920ec6798200bd39ed9cf6997cad2d5e3",	/* BT15b: passed on the E01 12-15 */
+	"48a5b1d65ce245b0f23fb503eb1da9266a250c54ad638355b528656c47e05570",	/* 0.95.2, CECHA / CECHB: PC test (test_exit_rc2) */
 };
 
 static ctlfix_in_t in;
@@ -83,7 +84,7 @@ static u64 now_s(void)
 
 static int fixc(void)
 {
-	const opl_helper_t *h = opl_helper(OPL_GX);
+	const opl_helper_t *h = opl_helper_bt(opl_emu());
 	size_t i;
 
 	for (i = 0; h && i < sizeof fixc_sha / sizeof fixc_sha[0]; i++)
@@ -112,7 +113,7 @@ void ctlfix_refresh(void)
 	int n;
 
 	memset(&in, 0, sizeof in);
-	in.gx = opl_emu() == OPL_GX;
+	in.gx = opl_emu() != OPL_NONE;	/* 0.95.2: CECHA / CECHB too */
 	state = CF_OFF;
 	if (!in.gx)
 		return;

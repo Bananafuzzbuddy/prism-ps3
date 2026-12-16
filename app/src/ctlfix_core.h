@@ -34,7 +34,7 @@ int ctlfix_result(const char *t, size_t n, ctlfix_result_t *r);
 
 typedef enum
 {
-	CF_OFF,			/* not a CECHC / CECHE: Prism's Bluetooth never ran here */
+	CF_OFF,			/* not a CECHA / B / C / E: Prism's Bluetooth never ran here */
 	CF_UNKNOWN,		/* the registry could not be read, or it holds something not understood */
 	CF_NONE,		/* nothing to repair */
 	CF_FIRMWARE,		/* found, but not 4.93 */
@@ -45,7 +45,7 @@ typedef enum
 } ctlfix_state_t;
 typedef struct
 {
-	int gx, fw493, fixc;	/* CECHC / CECHE; 4.93; the helper is one that does not make the records */
+	int gx, fw493, fixc;	/* CECHA / B / C / E (the name is from 0.95.1); 4.93; the helper is one that does not make the records */
 	int scan_ok;
 	ctlfix_scan_t scan;
 	int marked, restarted;	/* the button was pressed (file), and the console has restarted since */

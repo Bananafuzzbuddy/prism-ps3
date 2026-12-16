@@ -31,8 +31,8 @@ APP = os.path.dirname(SRC) if "--src" in sys.argv else os.path.normpath(os.path.
 HWM17 = os.environ.get("OPL_HW_CARRIER_M17") == "1"
 # 0.95 (12-13): release_095 (SHIPSET_095.md) = release_093 with lr_opl_bt13_g5 0dc9444c for gx (Bluetooth DS4 + PS-button
 # menu in one; no key file = no Bluetooth); m17pb and the test builds' separate BT10 slot superseded
-SHIP = os.path.join(LR, "opl", "carrier", "out", "release_095")
-SUPERSEDED = ("g5", "hw", "3e_g5", "3e_hw", "3f_hw", "4n_g5", "4_hw", "m17pb_g5", "bt10_g5", "bt13_g5")	# opl3c (11-28), opl3e (0.86), opl3f A01 (0.86.1), 0.87 pair (0.93): never shipped again
+SHIP = os.path.join(LR, "opl", "carrier", "out", "release_0952")	# 0.95.2: + the A01 helper with Bluetooth; gx BT15b since 0.95.1
+SUPERSEDED = ("g5", "hw", "3e_g5", "3e_hw", "3f_hw", "4n_g5", "4_hw", "m17pb_g5", "bt10_g5", "bt13_g5", "bt13h_g5", "bt14_g5", "bt11a_t1_hw")	# opl3c (11-28), opl3e (0.86), opl3f A01 (0.86.1), 0.87 pair (0.93): never shipped again
 PINS = os.path.join(LR, "out")
 W = os.environ.get("OPL_W", "/tmp/prism_opl_test")
 os.makedirs(W, exist_ok=True)
@@ -76,13 +76,14 @@ def body(text, head):
 
 
 # ---------------------------------------------------------------- inputs (a missing input is never a pass)
-GX, HW, ISO = os.path.join(SHIP, "lr_opl_bt13h_g5.bin"), os.path.join(SHIP, "lr_opl_5hf_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
+GX, HW, ISO = os.path.join(SHIP, "lr_opl_bt15b_g5.bin"), os.path.join(SHIP, "lr_opl_5hf_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
 ISOA = os.path.join(SHIP, "Prism OPL A01.iso")
+HWBT = os.path.join(SHIP, "lr_opl_bt13a_rc2_hw.bin")	# 0.95.2: the A01 with Bluetooth (PC-gated; no .tested until a console run)
 # 0.95 (Bananafuzzbuddy 12-13): the Bluetooth DS4 helper (experimental), a separate gx build: OPL_BT (default BT10, the BT session's
 # lr/opl/btds4/out/bt10_rel_g5.bin, E01 PASS x2 12-13); its pin is opl_core.h OPL_BT_SHA
 ISOHW = ISO if HWM17 else ISOA	# the carrier the A01 entry must carry
-for p in (GX, HW, ISO, ISOA, os.path.join(SHIP, "SHA256SUMS")) + tuple(os.path.join(PINS, "lr_opl_%s.tested" % k) for k in
-                                                                 ("bt13h_g5", "5hf_hw") + SUPERSEDED):
+for p in (GX, HW, HWBT, ISO, ISOA, os.path.join(SHIP, "SHA256SUMS")) + tuple(os.path.join(PINS, "lr_opl_%s.tested" % k) for k in
+                                                                 ("bt15b_g5", "5hf_hw") + SUPERSEDED):
     if not os.path.exists(p):
         broken("%s is missing" % p)
 for f in ("opl.c", "opl_core.c", "opl_core.h", "games.c", "main.c", "ps2cap.c"):
@@ -143,16 +144,19 @@ check("main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's m
       so is not None and "ps2_ready(why, sizeof why)" in so and re.search(r"r == PS2CAP_NOT_SENT\)\s*\{\s*ui_say\(PS2CAP_MSG\);", so) is not None,
       "not so")
 
-pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("bt13h_g5", "5hf_hw") + SUPERSEDED}
+pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("bt15b_g5", "5hf_hw") + SUPERSEDED}
 oc = rd(os.path.join(SRC, "opl_core.c"))
 oh = rd(os.path.join(SRC, "opl_core.h"))
 sums = {ln.split(None, 1)[1].strip().lstrip("*"): ln.split()[0] for ln in open(os.path.join(SHIP, "SHA256SUMS")) if ln.strip()}
-sha = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in (GX, HW, ISO, ISOA)}
-check("pins: opl_core.c holds lr/out/lr_opl_bt13h_g5.tested (0.95) and lr_opl_5hf_hw.tested (0.93), and they are the ship set's files",
-      '"%s"' % pins["bt13h_g5"] in oc and '"%s"' % pins["5hf_hw"] in oc and sha[GX] == pins["bt13h_g5"] == sums.get("lr_opl_bt13h_g5.bin")
-      and sha[HW] == pins["5hf_hw"] == sums.get("lr_opl_5hf_hw.bin") and sha[GX].startswith("b0c5cdbd") and sha[HW].startswith("d0b3941d"),
+sha = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in (GX, HW, HWBT, ISO, ISOA)}
+check("pins: opl_core.c holds lr/out/lr_opl_bt15b_g5.tested (0.95.1) and lr_opl_5hf_hw.tested (0.93), and they are the ship set's files",
+      '"%s"' % pins["bt15b_g5"] in oc and '"%s"' % pins["5hf_hw"] in oc and sha[GX] == pins["bt15b_g5"] == sums.get("lr_opl_bt15b_g5.bin")
+      and sha[HW] == pins["5hf_hw"] == sums.get("lr_opl_5hf_hw.bin") and sha[GX].startswith("35e8d69d") and sha[HW].startswith("d0b3941d"),
       "a pin differs")
-_sup = [k for k in SUPERSEDED if pins[k] in oc or pins[k] in oh or pins[k] in (pins["bt13h_g5"], pins["5hf_hw"])]
+check("pins: the A01's Bluetooth helper in opl_core.c is the ship set's lr_opl_bt13a_rc2_hw.bin (48a5b1d6), and the repair (ctlfix.c) knows it and the gx one",
+      '"%s"' % sha[HWBT] in oc and sha[HWBT] == sums.get("lr_opl_bt13a_rc2_hw.bin") and sha[HWBT].startswith("48a5b1d6")
+      and all('"%s"' % sha[p] in rd(os.path.join(SRC, "ctlfix.c")) for p in (GX, HWBT)), "a pin differs")
+_sup = [k for k in SUPERSEDED if pins[k] in oc or pins[k] in oh or pins[k] in (pins["bt15b_g5"], pins["5hf_hw"], sha[HWBT])]
 check("pins: no superseded OPL helper (opl3c 11-28, opl3e 0.86, opl3f A01 0.86.1, 0.87's lr_opl_4n_g5 / lr_opl_4_hw, 0.93's m17pb, the BT10 slot) is pinned or equal to a shipped one",
       not _sup, "superseded: " + ", ".join(_sup))
 mi = re.search(r'#define OPL_ISO_SHA\s+"([0-9a-f]{64})"', oh)
@@ -182,13 +186,13 @@ iso.close()
 check("carrier: its marker at 0x7800 is PRISMLR1 mode=opl (games.c has_marker leaves it out, as Prism Launcher.iso) with no lun= of its own",
       mark.startswith(b"PRISMLR1\nmode=opl\n") and b"lun=" not in mark, "not that marker")
 bt = rd(bs) if os.path.exists(bs) else ""
-check("build_app.sh: packages both OPL helpers and BOTH carriers from release_095, pinned by lr/out and the ship set's "
+check("build_app.sh: packages both OPL helpers and BOTH carriers from release_0952, pinned by lr/out and the ship set's "
       "SHA256SUMS, refuses every superseded helper (0.87's pair too), and OPL_HW_M17=1 gives the A01 the M17 carrier",
-      "lr_opl_${V}_$T.tested" in bt and 'SUPERS="lr_opl_$T lr_opl_3e_$T"' in bt and 'SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw"' in bt
+      "lr_opl_${V}_$T.tested" in bt and 'SUPERS="lr_opl_$T lr_opl_3e_$T"' in bt and 'SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw lr_opl_bt11a_t1_hw"' in bt and '"${A01_CANDIDATE:-0}" = 1' in bt
       and 'SUPERS="$SUPERS lr_opl_4n_g5' in bt
-      and 'echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"' in bt and 'for k in "g5:gx:bt13h" "hw:hw:5hf"; do' in bt
-      and 'SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5"' in bt and 'setup/prism_opl_gx_bt.bin"' not in bt
-      and "opl/carrier/out/release_095}" in bt and "d1384256f2b73c0b" in bt and "2069cf65c6c5a956" in bt
+      and 'echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"' in bt and 'for k in "g5:gx:bt15b" "hw:hw:5hf" "hw:hw_bt:bt13a_rc2"; do' in bt
+      and 'SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5 lr_opl_bt13h_g5 lr_opl_bt14_g5"' in bt and 'setup/prism_opl_gx_bt.bin"' not in bt
+      and "opl/carrier/out/release_0952}" in bt and "d1384256f2b73c0b" in bt and "2069cf65c6c5a956" in bt
       and 'grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS"' in bt
       and 'check_iso "Prism OPL.iso" "$OPL_ISO_SHA" OPL_ISO' in bt and 'check_iso "Prism OPL A01.iso" "$OPL_ISO_HWA_SHA" OPL_ISO_HWA' in bt
       and '"$B/pkg/USRDIR/setup/opl.iso"' in bt and '"$B/pkg/USRDIR/setup/opl_hw.iso"' in bt and "-DOPL_HW_CARRIER_M17=1" in bt
@@ -225,7 +229,7 @@ cc([os.path.join(HERE, "opl_test.c")] + [os.path.join(W, f + ".o") for f in ("op
 check("opl.c, opl_core.c, discid.c, opl_bt.c and bt_key.c build with -Wall -Wextra and no warning",
       not re.search(r"(opl|opl_core|discid|opl_bt|bt_key)\.c:\d+:\d+: warning", warn),
       warn[-600:])
-r = subprocess.run([H, "--gx", GX, "--hw", HW, "--iso", ISO, "--iso-hw", ISOHW], capture_output=True, text=True, timeout=300)
+r = subprocess.run([H, "--gx", GX, "--hw", HW, "--hw-bt", HWBT, "--iso", ISO, "--iso-hw", ISOHW], capture_output=True, text=True, timeout=300)
 out = r.stdout.split("\n")
 summary = [ln for ln in out if ln.startswith("opl: ")]
 if r.returncode not in (0, 1) or not summary:

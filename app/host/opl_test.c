@@ -605,6 +605,9 @@ s32 ps2cap_sys_shutdown(u16 op, const void *p, u64 n)
 }
 
 /* ------------------------------------------------------------------ the world */
+static u8 *hwbt_bin;	/* 0.95.2: --hw-bt, the A01 helper with Bluetooth */
+static size_t hwbt_n;
+static char hwbt_sha[65];
 static u8 *gx_bin, *hw_bin, *iso_bin, *iso_hw_bin;
 static size_t gx_n, hw_n, iso_n, iso_hw_n;
 static char gx_sha[65], hw_sha[65], iso_sha[65], iso_hw_sha[65], norm_sha[65], norm_a01_sha[65];
@@ -679,6 +682,7 @@ static void world(int family)
 	mf_new("/dev_hdd0/savedata/vmc")->dir = 1;
 	mf_put("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", gx_bin, gx_n);
 	mf_put("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", hw_bin, hw_n);
+	mf_put("/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw_bt.bin", hwbt_bin, hwbt_n);
 	mf_put(opl_helper(OPL_GX)->iso_src, iso_bin, iso_n);
 	mf_put(opl_helper(OPL_HW)->iso_src, iso_hw_bin, iso_hw_n);
 	mf_put(NORMAL_GX, norm_bin, sizeof norm_bin);
@@ -1382,6 +1386,24 @@ static void reg_make(int n)
 static void bt_world(int family, int on, int keys)
 {
 	world(family);
+	if (family == 1)
+	{
+		/* 0.95.2: what a CECHA / CECHB really has: ps2_emu's struct (kind 2), not the block: the list is at struct +0x21C */
+		static u8 hwcap[PS2CAP_FILE_SZ];
+		const u8 *blk = capfile + PS2CAP_PAY;
+		int i;
+
+		memset(hwcap, 0, sizeof hwcap);
+		hwcap[1] = PS2CAP_KIND_HW;
+		for (i = 0; i < ps2cap_hw_map_n; i++)
+		{
+			const ps2cap_map_t *m = &ps2cap_hw_map[i];
+
+			memcpy(hwcap + PS2CAP_PAY + m->st + (m->slot > m->len ? m->slot - m->len : 0), blk + m->blk, m->len);
+		}
+		hwcap[PS2CAP_PAY + 0x17] |= 2;	/* ps2_emu's "block received" */
+		mf_put(PS2CAP_FILE, hwcap, sizeof hwcap);
+	}
 	if (on)
 		mf_put(OPL_BT_ON_FILE, "on\n", 3);
 	if (keys >= 0)
@@ -1406,6 +1428,7 @@ static int capture_list(void) { return !memcmp(blk_at_379 + BT_CTL_BLK_OFF, capf
 /* 0.95 (BT13): ONE gx helper; Bluetooth for a start = the key file (made with the setting on, deleted with it off) */
 static void t_bt(void)
 {
+	static u8 a01_off[PS2CAP_BLK_SZ];
 	char why[200];
 	mf_t *k;
 	int r, i, good;
@@ -1453,11 +1476,42 @@ static void t_bt(void)
 	mf_put(BT_KEY_FILE, "stale", 5);
 	r = bt_start(why, sizeof why);
 	ok("bt on + the registry not readable: no key file at the start (the old one deleted); the capture's list", r == 0 && !mf_find(BT_KEY_FILE) && capture_list(), why);
-	/* hwemu: untouched */
+	/* 0.95.2: hwemu (CECHA / CECHB): its Bluetooth helper only for a start with a key; every other start as in 0.95.1 */
+	bt_world(1, 0, 2);
+	mf_put(BT_KEY_FILE, "stale", 5);
+	r = bt_start(why, sizeof why);
+	ok("bt off, hwemu (A01): the plain A01 helper (5hf); the registry not read; a stale key file deleted; the Bluetooth helper not installed",
+		r == 0 && !strcmp(flash_sha_at_379, hw_sha) && !ev_names("/dev_flash2/") && !mf_find(BT_KEY_FILE) && !mf_find(opl_helper_bt(OPL_HW)->dst), why);
+	memcpy(a01_off, blk_at_379, sizeof a01_off);
+	ok("bt off, hwemu: a real A01 capture (ps2_emu's struct, kind 2) is sent with its own controller list", capture_list(), "not the capture's");
+	bt_world(1, 1, 0);
+	r = bt_start(why, sizeof why);
+	ok("bt on + no DS4 paired, hwemu: the plain A01 helper (5hf), no key file, the same block as with Bluetooth off",
+		r == 0 && !strcmp(flash_sha_at_379, hw_sha) && !mf_find(BT_KEY_FILE) && !memcmp(a01_off, blk_at_379, sizeof a01_off), why);
+	bt_world(1, 1, -1);
+	r = bt_start(why, sizeof why);
+	ok("bt on + the registry not readable, hwemu: the plain A01 helper (5hf), no key file", r == 0 && !strcmp(flash_sha_at_379, hw_sha) && !mf_find(BT_KEY_FILE), why);
 	bt_world(1, 1, 2);
 	r = bt_start(why, sizeof why);
-	ok("bt on, hwemu (A01): the A01's helper; the registry not read; no key file", r == 0 && !strcmp(flash_sha_at_379, hw_sha)
-		&& !ev_names("/dev_flash2/") && !mf_find(BT_KEY_FILE), why);
+	k = mf_find(BT_KEY_FILE);
+	ok("bt on + 2 paired DS4s, hwemu: the Bluetooth helper (48a5b1d6) at syscall 379, with a key file of 2",
+		r == 0 && n379 == 1 && !strcmp(flash_sha_at_379, hwbt_sha) && k && k->n == 60 && k->d[11] == 2, why);
+	good = r == 0;
+	for (i = 0; i < 3; i++)
+		good &= is_ctl(sent_slot(i), i);
+	good &= is_ds4(sent_slot(3), 0) && is_ds4(sent_slot(4), 1);
+	for (i = 5; i < 16; i++)
+		good &= zero_slot(sent_slot(i));
+	ok("bt on, hwemu: the block carries the live controller list", good, "not so");
+	ok("bt on, hwemu: the rest of the block is the one sent with Bluetooth off", !memcmp(a01_off + 0x30, blk_at_379 + 0x30, BT_CTL_BLK_OFF - 0x30)
+		&& !memcmp(a01_off + BT_CTL_BLK_OFF + BT_CTL_BYTES, blk_at_379 + BT_CTL_BLK_OFF + BT_CTL_BYTES, sizeof a01_off - BT_CTL_BLK_OFF - BT_CTL_BYTES), "changed");
+	map_set(opl_helper(OPL_HW)->flash, normal_helper);
+	opl_remove();
+	ok("remove, hwemu: both A01 helpers and the key file go", !mf_find(opl_helper(OPL_HW)->dst) && !mf_find(opl_helper_bt(OPL_HW)->dst) && !mf_find(BT_KEY_FILE), "left");
+	ok("helper_bt: gx = the one gx helper; none for netemu; the A01's two have files of their own", opl_helper_bt(OPL_GX) == opl_helper(OPL_GX)
+		&& !opl_helper_bt(OPL_NONE) && strcmp(opl_helper_bt(OPL_HW)->dst, opl_helper(OPL_HW)->dst) && strcmp(opl_helper_bt(OPL_HW)->src, opl_helper(OPL_HW)->src)
+		&& !strcmp(opl_helper_bt(OPL_HW)->flash, opl_helper(OPL_HW)->flash) && !strcmp(opl_helper_bt(OPL_HW)->trigger, opl_helper(OPL_HW)->trigger)
+		&& !strcmp(opl_helper_bt(OPL_HW)->iso_sha, opl_helper(OPL_HW)->iso_sha), "not so");
 	/* five keys: four kept */
 	bt_world(2, 1, 5);
 	r = bt_start(why, sizeof why);
@@ -1554,6 +1608,15 @@ int main(int argc, char **argv)
 	sha_mem(hw_bin, hw_n, hw_sha);
 	sha_mem(iso_bin, iso_n, iso_sha);
 	sha_mem(iso_hw_bin, iso_hw_n, iso_hw_sha);
+	for (i = 1; i + 1 < argc; i++)
+		if (!strcmp(argv[i], "--hw-bt"))
+			hwbt_bin = slurp(argv[++i], &hwbt_n);
+	if (!hwbt_bin)
+	{
+		printf("BROKEN: --hw-bt is missing\n");
+		return 2;
+	}
+	sha_mem(hwbt_bin, hwbt_n, hwbt_sha);
 	for (i = 0; i < (int)sizeof norm_bin; i++)
 		norm_bin[i] = (u8)(i * 7 + 1);
 	for (i = 0; i < (int)sizeof norm_a01_bin; i++)

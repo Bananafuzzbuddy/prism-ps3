@@ -1,4 +1,4 @@
-/* 0.95 (Bananafuzzbuddy 12-13): "Bluetooth DS4 (experimental)" for OPL starts on gxemu consoles (CECHC / CECHE). The setting, and
+/* 0.95 (Bananafuzzbuddy 12-13): "Bluetooth DS4 (experimental)" for OPL starts on gxemu consoles (CECHC / CECHE); 0.95.2: hwemu (CECHA / CECHB) too. The setting, and
  * this console's link-key file made from its own xRegistry (bt_key.h). Nothing here runs unless the setting is on. */
 #ifndef PRISM_APP_OPL_BT_H
 #define PRISM_APP_OPL_BT_H

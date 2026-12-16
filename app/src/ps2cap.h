@@ -26,7 +26,7 @@ int  ps2cap_ready(void);
 int  ps2cap_send(void);
 /* 0.86: the same for an OPL start (opl.c), WITHOUT 'P' at +0x000 and without the record: the OPL helper captures
  * nothing and would never clear a 'P' (the next XMB start's capture would be skipped). Returns as ps2cap_send() */
-/* ctl (may be NULL): 12-13, a Bluetooth OPL start's controller list (bt_key.h, BT_CTL_BYTES) for a gx block's +0x98 */
+/* ctl (may be NULL): 12-13, a Bluetooth OPL start's controller list (bt_key.h, BT_CTL_BYTES) for the block's +0x98 (0.95.2: gx and hw) */
 int  ps2cap_send_opl(const unsigned char *ctl);
 
 /* ps2cap_sys.c (the console), or a test's stand-ins */

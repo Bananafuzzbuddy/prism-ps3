@@ -56,7 +56,7 @@ int n_dev_space;
 static int pl_have, pl_now;
 static int pp_build, pp_on;	/* v0.80: the installed PPSSPP's build, and the start-it-outright setting */
 static int ne_on, ne_ship;	/* Prism on non-BC consoles: the PS2 online switch; this Prism carries its netemu */
-static int bt_on, bt_gx;	/* 0.95: the Bluetooth DS4 setting; this console runs gxemu (CECHC / CECHE) */
+static int bt_on, bt_can;	/* 0.95: the Bluetooth DS4 setting; 0.95.2: this console runs gxemu or hwemu (CECHA / B / C / E) */
 static unsigned pl_at;
 
 static void pl_refresh(void)
@@ -66,7 +66,7 @@ static void pl_refresh(void)
 	pp_build = (pl_have & PSPL_PPSSPP) ? ppsspp_build() : 0;
 	pp_on = ppsspp_direct_on();
 	bt_on = opl_bt_on();
-	bt_gx = opl_emu() == OPL_GX;
+	bt_can = opl_emu() != OPL_NONE;
 	if (chk.nonbc)
 	{
 		ne_on = ne_online_on();
@@ -341,9 +341,9 @@ void settings_draw(void)
 			: i == ACT_WMSC ? (chk.nonbc ? (ne_on ? "PS2 online: on" : "PS2 online: off") : "Put PS2 games in webMAN's list")
 			: i == ACT_COVERS ? "Game covers"
 			: i == ACT_SOUND ? (menu_sounds_on() ? "Menu sounds: on" : "Menu sounds: off")
-			: i == ACT_BT ? (!bt_gx ? "Bluetooth DS4 in OPL (experimental): CECHC / CECHE only"
+			: i == ACT_BT ? (!bt_can ? "Bluetooth DS4 in OPL (experimental): CECHA / B / C / E only"
 				: bt_on ? "Bluetooth DS4 in OPL (experimental): on" : "Bluetooth DS4 in OPL (experimental): off")
-			: i == ACT_CTLFIX ? (ctlfix_now() == CF_OFF ? "Repair a DS4 at the XMB: CECHC / CECHE only" : ctlfix_now() == CF_NONE ? "Repair a DS4 at the XMB: not needed"
+			: i == ACT_CTLFIX ? (ctlfix_now() == CF_OFF ? "Repair a DS4 at the XMB: CECHA / B / C / E only" : ctlfix_now() == CF_NONE ? "Repair a DS4 at the XMB: not needed"
 				: ctlfix_now() == CF_LEAVE || ctlfix_now() == CF_RESTART ? "Repair a DS4 at the XMB: restart the PS3" : "Repair a DS4 at the XMB")
 			: i == ACT_NAMES ? (ui_names_clean ? "Game names: clean (no IDs, no [SDCARD])" : "Game names: as on the card")
 			: i == ACT_XMB ? (xmb_face_on() ? "Prism face: on" : xmb_face_stopped() ? "Prism face: stopped"
@@ -361,7 +361,7 @@ void settings_draw(void)
 			&& (i != ACT_WMSC || (chk.nonbc ? chk.ne == NE_INSTALLED : (su.state == SU_APP || su.state == SU_BENCH)))
 			&& (i != ACT_PSPL || (pl_have & (pl_have - 1)) != 0)	/* v0.69: two or more to choose from */
 			&& (i != ACT_PPSD || (pl_have & PSPL_PPSSPP))		/* v0.80 */
-			&& (i != ACT_BT || bt_gx)				/* 0.95 */
+			&& (i != ACT_BT || bt_can)				/* 0.95 */
 			&& (i != ACT_CTLFIX || (ctlfix_now() != CF_OFF && ctlfix_now() != CF_NONE))	/* 12-15 */
 			&& ((i != ACT_XMB_AUTO && i != ACT_XMB_COMBO) || xmb_face_on())
 			&& (i != ACT_XMB || xmb_face_on() || xmb_face_gate() != XG_WEBMAN);	/* 12-04: Off is always usable; On needs webMAN */
@@ -670,8 +670,8 @@ int settings_pad(unsigned pressed)
 			 * console's own pairing, and again at every OPL start (opl.c pick) */
 			int k;
 
-			if (!bt_gx)
-				ui_say("Bluetooth DS4 in OPL works on CECHC / CECHE consoles only for now.");
+			if (!bt_can)
+				ui_say("Bluetooth DS4 in OPL works on CECHA / B / C / E consoles only.");
 			else if (bt_on)
 				ui_say(opl_bt_set(0) == 0 ? (OPL_BT_HAS_PB ? "Off. A DS4 in OPL games works by USB cable only."
 					: "Off. OPL games use the normal helper (with the PS button menu).") : "Could not save the setting.");
@@ -681,6 +681,8 @@ int settings_pad(unsigned pressed)
 				ui_say("Could not read this PS3's Bluetooth pairing. Nothing changed.");
 			else if (opl_bt_set(1) != 0)
 				ui_say("Could not save the setting.");
+			else if (chk.a01)
+				ui_say("On (experimental, new on this PS3). A paired DS4 works in OPL games; press PS after the game is up.");
 			else
 				ui_say(OPL_BT_HAS_PB ? "On (experimental). In OPL games a paired DS4 works over Bluetooth; press PS after the game is up."
 					: "On (experimental). In OPL games a paired DS4 works over Bluetooth. The PS button menu is off while this is on.");
@@ -697,7 +699,7 @@ int settings_pad(unsigned pressed)
 				st_yes = 0;	/* starts on "Not now" */
 			}
 			else
-				ui_say(ctlfix_now() == CF_OFF ? "Only a CECHC / CECHE can need this." : ctlfix_text());
+				ui_say(ctlfix_now() == CF_OFF ? "Only a CECHA / B / C / E can need this." : ctlfix_text());
 			return DO_NOTHING;
 		}
 		if (st_sel == ACT_SOUND)

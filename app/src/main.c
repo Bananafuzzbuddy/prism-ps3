@@ -294,8 +294,7 @@ static int opl_handed;
 
 static void opl_hand_over(void)
 {
-	progress(opl_g, "STARTING", opl_g->shown, 0.8f, chk.a01 ? "OPL has not run on a CECHA / CECHB yet: please tell us how it goes"
-		: "Handing over to OPL");
+	progress(opl_g, "STARTING", opl_g->shown, 0.8f, "Handing over to OPL");
 	played_mark(P_PS2, opl_g->name, ui_now_s);	/* v0.67: LAST PLAYED, as for a game */
 	sound_close();	/* v0.72: the console is about to leave for the PS2 side */
 	opl_handed = 1;

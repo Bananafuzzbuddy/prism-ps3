@@ -57,12 +57,14 @@ APP_SRC_FROM = os.environ.get("APP_SRC_FROM", "")
 APP_SRC_FILES = [f for f in os.environ.get("APP_SRC_FILES", "").split(",") if f]
 # 0.95.1: these default to the ship set the package is built from (OPL_SET), so that leaving the variables out can no longer
 # publish another helper's source. An empty value still means "the live folder".
-OPL_SET = "opl/carrier/out/release_096rc"
+OPL_SET = "opl/carrier/out/release_0952"
 PRISM_TREE_FROM = os.environ.get("PRISM_TREE_FROM", OPL_SET + "/tree_prism")
 PRISM_TREE_EXACT = os.environ.get("PRISM_TREE_EXACT", "1")
 #   GXEMU_MAKEFILE_FROM=<file under lr>        0.95: tree/ps2emu_stage2/gxemu/Makefile from that frozen copy (BT13's, with
 #                                              the LR_BT / LR_BT_LEAN blocks lr/tree's lacks; release_095/tree_gxemu/Makefile)
 GXEMU_MAKEFILE_FROM = os.environ.get("GXEMU_MAKEFILE_FROM", OPL_SET + "/tree_gxemu/Makefile")
+# 0.95.2: the same for hwemu (CECHA / CECHB), whose Makefile has the LR_BT blocks lr/tree's lacks
+HWEMU_MAKEFILE_FROM = os.environ.get("HWEMU_MAKEFILE_FROM", OPL_SET + "/tree_hwemu/Makefile")
 # the app
 count += copy_tree("app/src")
 for _f in APP_SRC_FILES:
@@ -138,9 +140,14 @@ if GXEMU_MAKEFILE_FROM:
         sys.exit("GXEMU_MAKEFILE_FROM %s is not a file" % GXEMU_MAKEFILE_FROM)
     copy_file(GXEMU_MAKEFILE_FROM, "tree/ps2emu_stage2/gxemu/Makefile")
     print("tree/ps2emu_stage2/gxemu/Makefile from the frozen copy %s" % GXEMU_MAKEFILE_FROM)
+if not os.path.isfile(os.path.join(lr, HWEMU_MAKEFILE_FROM)):
+    sys.exit("HWEMU_MAKEFILE_FROM %s is not a file" % HWEMU_MAKEFILE_FROM)
+copy_file(HWEMU_MAKEFILE_FROM, "tree/ps2emu_stage2/hwemu/Makefile")
+print("tree/ps2emu_stage2/hwemu/Makefile from the frozen copy %s" % HWEMU_MAKEFILE_FROM)
 # 0.86.1: and build_hw.sh, the CECHA / CECHB helper's build (out/lr_hw5c.bin): missing from 0.82 to 0.86
 for f in ("build.sh", "build_hw.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5c.bin", "out/lr_hw5c.tested",
-          "out/lr_opl_bt15b_g5.bin", "out/lr_opl_bt15b_g5.tested"):	# 0.95.1: the CECHC / CECHE OPL helper (BT15b)
+          "out/lr_opl_bt15b_g5.bin", "out/lr_opl_bt15b_g5.tested",	# 0.95.1: the CECHC / CECHE OPL helper (BT15b)
+          "out/lr_opl_5hf_hw.bin", "out/lr_opl_5hf_hw.tested", "out/lr_opl_bt13a_rc2_hw.bin", "out/lr_opl_bt13a_rc2_hw.tested"):	# 0.95.2: the CECHA / CECHB pair (without / with Bluetooth)
     copy_file(f)
     count += 1
 # 0.86: OPL for Prism (lr/opl, AFL-3.0: OPL's licence; the helper in tree/ stays GPL-3.0, shipped side by side). ONLY
@@ -174,11 +181,12 @@ for _ln in open(os.path.join(lr, OPL_SET, "SHA256SUMS")):
         _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
 import hashlib	# noqa: E402
 # 0.95.1: the published helper is the ship set's, and the one the app itself is pinned to
-_h = hashlib.sha256(open(os.path.join(lr, "out/lr_opl_bt15b_g5.bin"), "rb").read()).hexdigest()
-if _h != _sums.get("lr_opl_bt15b_g5.bin") or _h not in open(os.path.join(lr, "app/src/opl_core.c"), encoding="utf-8").read():
-    sys.exit("out/lr_opl_bt15b_g5.bin is not the helper the ship set and app/src/opl_core.c name")
+for _n in ("lr_opl_bt15b_g5.bin", "lr_opl_5hf_hw.bin", "lr_opl_bt13a_rc2_hw.bin"):
+    _h = hashlib.sha256(open(os.path.join(lr, "out", _n), "rb").read()).hexdigest()
+    if _h != _sums.get(_n) or _h not in open(os.path.join(lr, "app/src/opl_core.c"), encoding="utf-8").read():
+        sys.exit("out/%s is not the helper the ship set and app/src/opl_core.c name" % _n)
 for _n, _v in _sums.items():	# and the frozen source is what SHA256SUMS lists
-    if _n.startswith(("tree_prism/", "tree_gxemu/")) and hashlib.sha256(open(os.path.join(lr, OPL_SET, _n), "rb").read()).hexdigest() != _v:
+    if _n.startswith(("tree_prism/", "tree_gxemu/", "tree_hwemu/")) and hashlib.sha256(open(os.path.join(lr, OPL_SET, _n), "rb").read()).hexdigest() != _v:
         sys.exit("the ship set's %s is not the one its SHA256SUMS names" % _n)
 _opl_to = []
 for _f in OPL_SET_FILES:

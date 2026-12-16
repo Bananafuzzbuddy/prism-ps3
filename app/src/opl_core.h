@@ -56,7 +56,9 @@ typedef struct
 int opl_emu_for(int family, int ps2_ok);
 /* the helper for emu, or NULL (OPL_NONE) */
 const opl_helper_t *opl_helper(int emu);
-/* 0.95 (Bananafuzzbuddy 12-13): "Bluetooth DS4 (experimental)", gxemu (CECHC / CECHE) only. ONE gx helper, the BT session's BT13
+/* 0.95.2: the helper for a start with Bluetooth on: gx = the same one, hw = its own (opl_core.c) */
+const opl_helper_t *opl_helper_bt(int emu);
+/* 0.95 (Bananafuzzbuddy 12-13): "Bluetooth DS4 (experimental)", gxemu (CECHC / CECHE); 0.95.2: hwemu (CECHA / CECHB) too. ONE gx helper, the BT session's BT13
  * (lr_opl_bt13h_g5 b0c5cdbd = BT13 0dc9444c + the USB plug-in hold LR_GXHOLD; BT10's Bluetooth + the m17pb PS-button menu / headset levels; "bluetooth and ps button to fit
  * together"). It does NOTHING Bluetooth-related unless /dev_hdd0/tmp/prism_bt.key is there (BT session's test_bt13_nokey:
  * no key = m17pb's emulator memory but for the hooks both install). So the setting IS the key file: on = made from the
