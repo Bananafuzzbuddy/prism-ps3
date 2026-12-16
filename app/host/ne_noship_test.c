@@ -215,6 +215,12 @@ int main(void)
 	ok("N6 calibration: with a SELF on the disk, ne_prism_shipped() sees it", ne_prism_shipped() == 1, "not seen");
 	ne_prism_install(msg, sizeof msg);
 	ok("N6 calibration: with a SELF on the disk, Install reads it (the counters see the disk)", n_self_reads == 1, msg);
+	/* 12-14: the patch refresh at start does nothing while netemu is not ours */
+	clear();
+	put(NE_SRC_CHT, "new", 3);
+	put("/dev_flash/ps2emu/ps2_netemu.self", "SCE\0flash", 9);
+	ne_prism_refresh_patches();
+	ok("N7 netemu not ours: the patch file is not written", find(NE_CHT) < 0, "written");
 	printf("ne_noship_test: %d checks, %d FAILED\n", checks, fails);
 	return fails ? 1 : 0;
 }

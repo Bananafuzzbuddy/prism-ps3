@@ -1,4 +1,4 @@
-# Prism: the full feature list (0.95)
+# Prism: the full feature list (0.95.1)
 
 One launcher for PS1, PS2, PS3 and PSP games on a PS3 with custom firmware (Cobra and webMAN MOD).
 
@@ -66,6 +66,9 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Wireless DS4 in games started through OPL
 - Two DS4s at once
 - Uses the pairing the console already has
+- A fix for the first press of the PS button
+- Leaves no false DS4 entries in the PS3's controller list
+- A DualSense Edge and a standard DualSense also worked, in one test
 
 ## PS2 on other models: the netemu patch (**experimental**, Evilnat 4.93, tested on PEX)
 - Patches your console's own PS2 emulator; installs, updates and removes from Settings
@@ -139,6 +142,8 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Help pages on the console
 - Shows console type, webMAN status, storage devices and free space
 - "Check the console again"
+- **"Repair a DS4 at the XMB"**: removes false DS4 entries that 0.95 could cause (CECHC / CECHE on 4.93), only when you choose it
+- Wakes up a Bluetooth DS4 that does nothing at the XMB, each time the XMB starts (with PS2 play set up)
 - "Write logs, copy to USB" for bug reports, with no console ID, serial number or account details
 - Terms of use shown on first start
 

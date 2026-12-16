@@ -40,6 +40,7 @@
 #include "busy.h"	/* 1.00 */
 #include "ps2cap.h"	/* 0.86: this console's own PS2 start block */
 #include "opl.h"	/* 0.86: OPL for Prism */
+#include "ctlfix.h"	/* 12-15 */
 
 #define TB_HZ		79800000ULL
 
@@ -306,6 +307,11 @@ static int start_opl(const game_t *g)
 	char why[200], msg[260];
 	int r;
 
+	if (ctlfix_blocks_ps2())
+	{
+		ui_say(ctlfix_blocks_ps2());	/* 12-15: the DS4 repair waits for the restart (ctlfix.h) */
+		return 0;
+	}
 	if (slot_bad_msg(g->slot, "Not started", msg, sizeof msg))
 	{
 		ui_say(msg);
@@ -434,6 +440,11 @@ static int start(const game_t *g)
 			copy.where = 2;
 			g = &copy;
 		}
+	}
+	if (plat == P_PS2 && ctlfix_blocks_ps2())
+	{
+		ui_say(ctlfix_blocks_ps2());	/* 12-15: as in start_opl() */
+		return 0;
 	}
 	if (plat == P_PS2 && (g->kind != 4 || chk.ps2_ok) && opl_map_left())
 	{
@@ -709,6 +720,8 @@ int main(int argc, const char *argv[])
 			chk.ne = ne_prism_state();
 		}
 	}
+	if (chk.nonbc)
+		ne_prism_refresh_patches();	/* 12-14: an update's new game patches */
 	autostart_started();	/* v0.29: before setup_read, it may rewrite onxmb.bat */
 	setup_read();
 	{
@@ -725,6 +738,12 @@ int main(int argc, const char *argv[])
 		xmb_face_startup(xm, sizeof xm);
 		if (xm[0])
 			ui_say(xm);
+	}
+	{
+		const char *cm = ctlfix_startup();	/* 12-15: what the DS4 repair did, after the restart */
+
+		if (cm)
+			ui_say(cm);
 	}
 	ps2cap_startup();	/* 0.86: the PS2 helper's capture file, made if missing; the one-time echo line (ps2cap.c) */
 	ps3sd_release();	/* v0.82: before games_scan reads the cards (ps3sd.c) */

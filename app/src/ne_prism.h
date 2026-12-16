@@ -16,6 +16,7 @@ int ne_ship_own(void);				/* 12-05: 1 = option A (this Prism patches the console
 int ne_prism_shipped(void);			/* 1 = this Prism carries its netemu file */
 extern int ne_ship_seen;			/* 0.90: ne_prism_shipped() as check_console last saw it (the home tile reads it) */
 int ne_prism_install(char *msg, int n);		/* setup.c setup_install on non-BC: 1 / 0 / < 0 as ne_install */
+void ne_prism_refresh_patches(void);	/* main.c at start on non-BC: this Prism's patch file replaces an older one */
 int ne_prism_remove(char *msg, int n);		/* setup.c setup_remove on non-BC */
 int ne_prism_recover(char *msg, int n);		/* main.c at start on non-BC: 0 nothing, 1 repaired, < 0 not */
 int ne_online_on(void);				/* the PS2 network adapter for netemu starts (default on) */

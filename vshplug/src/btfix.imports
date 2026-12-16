@@ -1,0 +1,14 @@
+# btfixb: the skeleton's own six first (plugin.h PLUGIN_OWN_IMPORTS), then "what is running" and the Bluetooth interface.
+stdc 0x1
+  strlen
+sysPrxForUser 0x9
+  sys_ppu_thread_create
+  sys_ppu_thread_exit
+sys_fs 0x9
+  cellFsOpen
+  cellFsWrite
+  cellFsClose
+vshmain 0x1
+  GetCurrentRunningMode=0xEB757101
+xsetting 0x1
+  xsetting_5FB90B89=0x5FB90B89

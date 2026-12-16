@@ -107,17 +107,17 @@ cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
 # 0.95 (Bananafuzzbuddy 12-13): the E01's helper is the BT session's BT13+hold (lr_opl_bt13h_g5 b0c5cdbd = BT13 0dc9444c + LR_GXHOLD, the USB plug-in freeze fix: Bluetooth DS4 + the PS-button
 # menu in one; no key file = no Bluetooth at all), ship set release_095 (= release_093's carriers and A01 helper + bt13).
 # m17pb (0.93-0.94) is superseded for gx; so is the 0.95 test builds' separate BT10 slot (prism_opl_gx_bt.bin).
-OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_095}"
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_096rc}"
 OPL_ISO_SHA="d1384256f2b73c0b11a786a3cc575e4428eccc43da3a46065a1044f8a734242c"
 OPL_ISO_HWA_SHA="2069cf65c6c5a9561001b5bd8e2fad0049be7767cea781a2150cb4da8a0131d2"
-for k in "g5:gx:bt13h" "hw:hw:5hf"; do
+for k in "g5:gx:bt15b" "hw:hw:5hf"; do
     T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; V="${r#*:}"
     WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
     HAVE_O="$(sha256sum "$OPL_SHIP/lr_opl_${V}_$T.bin" | cut -c1-64)"
     [ "${#WANT_O}" = 64 ] || { echo "lr_opl_${V}_$T.tested is not 64 hex digits"; exit 1; }
     SUPERS="lr_opl_$T lr_opl_3e_$T"
     [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw lr_opl_4_hw"
-    [ "$T" = g5 ] && SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5"
+    [ "$T" = g5 ] && SUPERS="$SUPERS lr_opl_4n_g5 lr_opl_m17pb_g5 lr_opl_bt10_g5 lr_opl_bt13_g5 lr_opl_bt13h_g5 lr_opl_bt14_g5"
     for s in $SUPERS; do
         X="$(cat "$HERE/../out/$s.tested")"
         [ "${#X}" = 64 ] || { echo "$s.tested (a superseded pin) is not 64 hex digits"; exit 1; }
@@ -161,6 +161,19 @@ VMCREG="$HERE/../vshplug/build/vmcreg/vmcreg_gated.sprx"
 VMCREG_SHA="85e942e8c57be124eb0b6d49da930bf913d88c19d8c72744e61e0181d4c5d36a"
 [ "$(sha256sum "$VMCREG" | cut -d' ' -f1)" = "$VMCREG_SHA" ] || { echo "vmcreg.sprx is not the gated build $VMCREG_SHA"; exit 1; }
 cp "$VMCREG" "$B/pkg/USRDIR/vmcreg.sprx"
+# 12-15: btfix.sprx repairs a Bluetooth DS4 that is dead at the XMB (src/setup.c: loaded by Prism's onxmb.bat lines). Only the
+# PC-gated build (re/work/bt_fixb_fe/rel: 572/0, planted mistakes 30/30). Its one-slot test form btfixb c7677bcc passed on
+# the E01 12-15; this every-slot form has its own console run owed (lr/resume/bt_ds4.md).
+BTFIX="$HERE/../../re/work/bt_fixb_fe/pin/btfix_gated.sprx"
+BTFIX_SHA="72e494865e36354d0a38d4b8116a79a1dc8de68b88b658e1882e8ea963790865"
+[ "$(sha256sum "$BTFIX" | cut -d' ' -f1)" = "$BTFIX_SHA" ] || { echo "btfix.sprx is not the gated build $BTFIX_SHA"; exit 1; }
+cp "$BTFIX" "$B/pkg/USRDIR/btfix.sprx"
+# 12-15: ctlfix.sprx removes the XMB's false DS3 records of a paired DS4 (src/ctlfix.c loads it, only after the user's yes in
+# SETTINGS). Only the PC-gated build (re/work/ctlclean_d8/release/HANDOFF.md). Never in the boot list.
+CTLFIX="$HERE/../../re/work/ctlclean_d8/release/pin/ctlfix_gated.sprx"
+CTLFIX_SHA="0e679c0aac2cf516d036699ddf0060e65c916bb4cdf36189da55511ed3f6db7f"
+[ "$(sha256sum "$CTLFIX" | cut -d' ' -f1)" = "$CTLFIX_SHA" ] || { echo "ctlfix.sprx is not the gated build $CTLFIX_SHA"; exit 1; }
+cp "$CTLFIX" "$B/pkg/USRDIR/ctlfix.sprx"
 # 0.90 (Bananafuzzbuddy 12-04: "i don't want to convert anyone's netemu's into mine"): NO NE netemu and no patches file in the package
 # unless NE_SHIP=1 (a later release may turn it back on). The pins below are checked only then; the app offers Install /
 # Update only when it finds the SELF in USRDIR/setup (ne_gate.c ne_row), and still offers Remove to a console that has one.
@@ -191,7 +204,12 @@ if [ "$NE_OWN" = 1 ]; then
     NP_SHA=a7c4bc8194318108184a9baffe4adec4a9a1828c43e4a5695588ad30a63d12f2
     [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne56rel.nepatch is not the built one ($NP_SHA)"; exit 1; }
     cp "$NP" "$B/pkg/USRDIR/setup/ne56rel.nepatch"
-    cp "$HERE/../netemu/cheats/prism_ne.cht" "$B/pkg/USRDIR/setup/prism_ne.cht"
+    # 0.95.1 (12-15): the patch file is PINNED (0.95's). It came from the live lr/netemu/cheats folder before, and a bench change
+    # there (Area 51, 12-14, never in any notes) got into RC1 and RC2. A new patch = a new pinned copy here, with its credit.
+    CHT="$HERE/pins/prism_ne_095.cht"
+    CHT_SHA=0ddf4b0f4c3730d352b26207a0802c8ae00cdf4979bda37e392c98dea19b40b5
+    [ "$(sha256sum "$CHT" | cut -c1-64)" = "$CHT_SHA" ] || { echo "prism_ne_095.cht is not the pinned one ($CHT_SHA)"; exit 1; }
+    cp "$CHT" "$B/pkg/USRDIR/setup/prism_ne.cht"
 fi
 if find "$B/pkg" -iname '*.self' -path '*netemu*' -o -iname 'keys' -o -iname 'ldr_curves' | grep -q . && [ "$NE_SHIP" != 1 ]; then echo "a netemu SELF or a key file is in the package: refused"; exit 1; fi
 # 12-04: Prism's face over the XMB (lr/vshplug mod39; src/xmb_face.c installs it from SETTINGS, Off by default): the module

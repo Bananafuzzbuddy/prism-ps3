@@ -363,6 +363,18 @@ static int copy_same(const char *src, const char *dst)
 	return r;
 }
 
+/* 12-14: an app update brings new game patches, but only Install copied them. So at every start, a console with an NE
+ * netemu in flash gets this Prism's patch file (hand edits of the /tmp copy are replaced). */
+void ne_prism_refresh_patches(void)
+{
+	const int k = ne_prism_state();
+
+	if ((k != NE_INSTALLED && k != NE_OLDER) || !p_exists(NE_SRC_CHT))
+		return;
+	if (copy_same(NE_SRC_CHT, NE_CHT))
+		p_log("could not copy the patches to " NE_CHT);
+}
+
 int ne_prism_install(char *msg, int n)
 {
 	unsigned char *self = NULL;

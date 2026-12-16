@@ -28,7 +28,7 @@
 static const opl_helper_t helpers[2] = {
 	{ OPL_GX, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", "/dev_hdd0/tmp/prism_opl3e_gx.bin",
 	  "/dev_flash/ps2emu/ps2gxemu_stage2.bin", "/dev_hdd0/tmp/prism_lr.cfg",
-	  "b0c5cdbd99df5ae55c2d6ebb0f9a478c8bdbeb4d4419551d18084d832268aa52",	/* 0.95: BT13+hold (opl_core.h) */
+	  "35e8d69d1d4dcada25be1aa4da0d378920ec6798200bd39ed9cf6997cad2d5e3",	/* next update: BT15b = BT13+hold + the first-press fix + fix C (opl_core.h) */
 	  OPL_ISO_SRC, OPL_ISO_SHA, OPL_ISO_SIZE },
 	{ OPL_HW, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", "/dev_hdd0/tmp/prism_opl3e_hw.bin",
 	  "/dev_flash/ps2emu/ps2hwemu_stage2.bin", "/dev_hdd0/tmp/prism_a01.cfg",

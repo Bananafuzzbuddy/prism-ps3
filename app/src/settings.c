@@ -18,6 +18,7 @@
 #include "version.h"
 #include "opl.h"		/* 0.95: opl_emu (the Bluetooth DS4 row) */
 #include "opl_bt.h"
+#include "ctlfix.h"	/* 12-15: the false DS4 records */
 #include "xmb_face.h"	/* 12-04: Prism's face over the XMB at start-up (lr/vshplug mod39) */
 
 /* v0.36: "Start Prism with the console" removed (Bananafuzzbuddy, 11-23: no better start-up method exists) */
@@ -25,7 +26,7 @@
 /* v0.55: the card's PS2 games in webMAN's list, right under the setup it needs; v0.57: Game covers */
 /* v0.61: the PSP launcher games start with (launch.c psp_launcher_*) */
 /* v0.80: ACT_PPSD, whether PPSSPP starts the game at once (launch.h PPS_BOOT_FILE) or opens its own list */
-enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_NAMES, ACT_XMB, ACT_XMB_AUTO, ACT_XMB_COMBO, ACT_BT, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* 0.95: ACT_BT */	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
+enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_NAMES, ACT_XMB, ACT_XMB_AUTO, ACT_XMB_COMBO, ACT_BT, ACT_CTLFIX, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* 0.95: ACT_BT */	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
 
 static int st_covers;	/* v0.57: the Game covers page is up (covers.c) */
 
@@ -40,6 +41,7 @@ static int st_help;	/* the help pages are up (help.c) */
 static int st_auto;	/* v0.28: Prism starts with the console (autoexec.bat block) */
 
 static int st_sel, st_ask, st_yes;
+static int st_cask;	/* 12-15: the DS4 repair's question is up */
 static int st_xask;	/* 12-04: the Prism face's On question is up */
 static int st_first;	/* 12-03: the first row shown when the list scrolls */
 static unsigned st_ask_at;
@@ -75,7 +77,7 @@ static void pl_refresh(void)
 
 unsigned settings_nav_sig(void)	/* v0.72: screens.h */
 {
-	return (unsigned)(st_sel * 64 + st_ask * 8 + st_yes * 4 + st_help * 2 + st_covers) + help_nav_sig() * 1024u + (unsigned)pl_now * 65536u
+	return (unsigned)st_cask * 40503u + (unsigned)(st_sel * 64 + st_ask * 8 + st_yes * 4 + st_help * 2 + st_covers) + help_nav_sig() * 1024u + (unsigned)pl_now * 65536u
 		+ (unsigned)bt_on * 262144u	/* 0.95 */
 		+ (unsigned)menu_sounds_on() * 524288u + (unsigned)pp_on * 1048576u + (unsigned)ui_names_clean * 2097152u
 		+ (unsigned)(chk.nonbc && chk.ne == NE_INSTALLED) * 4194304u + (unsigned)(chk.nonbc && ne_on) * 8388608u
@@ -91,6 +93,8 @@ void settings_open(void)
 	st_sel = 0;
 	st_ask = 0;
 	st_xask = 0;
+	st_cask = 0;
+	ctlfix_refresh();	/* 12-15: one read of the registry per visit */
 	st_help = 0;
 	st_covers = 0;
 	st_auto = autostart_on();
@@ -339,6 +343,8 @@ void settings_draw(void)
 			: i == ACT_SOUND ? (menu_sounds_on() ? "Menu sounds: on" : "Menu sounds: off")
 			: i == ACT_BT ? (!bt_gx ? "Bluetooth DS4 in OPL (experimental): CECHC / CECHE only"
 				: bt_on ? "Bluetooth DS4 in OPL (experimental): on" : "Bluetooth DS4 in OPL (experimental): off")
+			: i == ACT_CTLFIX ? (ctlfix_now() == CF_OFF ? "Repair a DS4 at the XMB: CECHC / CECHE only" : ctlfix_now() == CF_NONE ? "Repair a DS4 at the XMB: not needed"
+				: ctlfix_now() == CF_LEAVE || ctlfix_now() == CF_RESTART ? "Repair a DS4 at the XMB: restart the PS3" : "Repair a DS4 at the XMB")
 			: i == ACT_NAMES ? (ui_names_clean ? "Game names: clean (no IDs, no [SDCARD])" : "Game names: as on the card")
 			: i == ACT_XMB ? (xmb_face_on() ? "Prism face: on" : xmb_face_stopped() ? "Prism face: stopped"
 				: xmb_face_gate() == XG_WEBMAN ? "Prism face: unavailable" : "Prism face: off")
@@ -356,6 +362,7 @@ void settings_draw(void)
 			&& (i != ACT_PSPL || (pl_have & (pl_have - 1)) != 0)	/* v0.69: two or more to choose from */
 			&& (i != ACT_PPSD || (pl_have & PSPL_PPSSPP))		/* v0.80 */
 			&& (i != ACT_BT || bt_gx)				/* 0.95 */
+			&& (i != ACT_CTLFIX || (ctlfix_now() != CF_OFF && ctlfix_now() != CF_NONE))	/* 12-15 */
 			&& ((i != ACT_XMB_AUTO && i != ACT_XMB_COMBO) || xmb_face_on())
 			&& (i != ACT_XMB || xmb_face_on() || xmb_face_gate() != XG_WEBMAN);	/* 12-04: Off is always usable; On needs webMAN */
 		/* v0.62 (Bananafuzzbuddy 11-24: the bar no longer lined up): every row is a slot of the same height, sized from
@@ -419,7 +426,7 @@ void settings_draw(void)
 		text_centre(F_BOLD, 320, 136, 0, INK, setup ? "Set up PS2 play from the SD card?" : "Remove the PS2 setup?");
 		if (setup)
 		{
-			text_centre(F_SMALL, 320, 172, 0, DIM, "Prism adds 6 lines at the END of /dev_hdd0/onxmb.bat");
+			text_centre(F_SMALL, 320, 172, 0, DIM, "Prism adds a few lines at the END of /dev_hdd0/onxmb.bat");
 			text_centre(F_SMALL, 320, 190, 0, DIM, "(webMAN runs that file when the XMB comes up), and copies");
 			text_centre(F_SMALL, 320, 208, 0, DIM, "its PS2 helper and launcher image to the hard disk (1 MB).");
 			text_centre(F_SMALL, 320, 228, 0, GLOW, "Your own lines stay as they are. Nothing goes to flash.");
@@ -484,6 +491,31 @@ void settings_draw(void)
 			text_centre(F_BODY, (int)bx + 55, 268, 0, st_yes == i ? INK : DIM, i ? "Turn on" : "Not now");
 		}
 	}
+	if (st_cask)
+	{
+		/* 12-15: the DS4 repair's question (ctlfix.h) */
+		rect(LX0, 0.0f, LX1, 448.0f, RGBA(0x02, 0x04, 0x0C, 0x58));
+		rect(110.0f, 120.0f, 530.0f, 310.0f, RGBA(0x0D, 0x14, 0x33, 0x80));
+		frame_rect(110.0f, 120.0f, 530.0f, 310.0f, 1.0f, LINE);
+		spectrum_bar(110.0f, 530.0f, 120.0f, 2.0f, 6, 0x80);
+		text_centre(F_BOLD, 320, 136, 0, INK, "Repair the Bluetooth DS4 at the XMB?");
+		text_centre(F_SMALL, 320, 162, 0, DIM, "The PS3 also keeps your DS4 as a DS3. After a restart it");
+		text_centre(F_SMALL, 320, 179, 0, DIM, "then connects at the XMB but does nothing. Prism removes only");
+		text_centre(F_SMALL, 320, 196, 0, DIM, "those wrong entries. Your pairings and your DS3s stay.");
+		text_centre(F_SMALL, 320, 220, 0, GLOW, "Then: leave Prism, wait 15 seconds, restart the PS3.");
+		text_centre(F_SMALL, 320, 239, 0, AMBER, "This changes the PS3's own settings. PS2 games wait till then.");
+		for (i = 0; i < 2; i++)
+		{
+			float bx = i ? 330.0f : 200.0f;
+
+			if (st_yes == i)
+			{
+				rect(bx, 262.0f, bx + 110.0f, 292.0f, RGBA(0x7F, 0xE3, 0xFF, 0x1C));
+				frame_rect(bx, 262.0f, bx + 110.0f, 292.0f, 1.0f, GLOW);
+			}
+			text_centre(F_BODY, (int)bx + 55, 268, 0, st_yes == i ? INK : DIM, i ? "Repair" : "Not now");
+		}
+	}
 	(void)st_ask_at;
 }
 
@@ -495,6 +527,21 @@ void settings_autostart_changed(void)
 /* DO_* for main, or -1 = back to HOME */
 int settings_pad(unsigned pressed)
 {
+	if (st_cask)
+	{
+		/* 12-15: the DS4 repair: Not now / Repair */
+		if (pressed & (PAD_LEFT | PAD_RIGHT))
+			st_yes ^= 1;
+		if (pressed & PAD_CIRCLE)
+			st_cask = 0;
+		else if (pressed & PAD_CROSS)
+		{
+			st_cask = 0;
+			if (st_yes)
+				ui_say(ctlfix_go() == 0 ? ctlfix_text() : "The repair could not be started. Nothing was changed.");
+		}
+		return DO_NOTHING;
+	}
 	if (st_xask)
 	{
 		/* 12-04: the Prism face's On question: Not now / Turn on */
@@ -638,6 +685,19 @@ int settings_pad(unsigned pressed)
 				ui_say(OPL_BT_HAS_PB ? "On (experimental). In OPL games a paired DS4 works over Bluetooth; press PS after the game is up."
 					: "On (experimental). In OPL games a paired DS4 works over Bluetooth. The PS button menu is off while this is on.");
 			pl_refresh();
+			return DO_NOTHING;
+		}
+		if (st_sel == ACT_CTLFIX)
+		{
+			/* 12-15 (Bananafuzzbuddy: a button the user presses, never by itself) */
+			ctlfix_refresh();
+			if (ctlfix_now() == CF_OFFER)
+			{
+				st_cask = 1;
+				st_yes = 0;	/* starts on "Not now" */
+			}
+			else
+				ui_say(ctlfix_now() == CF_OFF ? "Only a CECHC / CECHE can need this." : ctlfix_text());
 			return DO_NOTHING;
 		}
 		if (st_sel == ACT_SOUND)

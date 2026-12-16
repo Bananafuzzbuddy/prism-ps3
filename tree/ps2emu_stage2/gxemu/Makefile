@@ -65,6 +65,21 @@ ifeq ($(LR_HUBFIX),1)
 CFLAGS += -DLR_HUBFIX=1
 endif
 # 12-12 (gxprobe): LR_GXHOLD=1 (with LR_HUBFIX and LR_DIAG_SLIM, or the LR_REL release) = the plug-in freeze hold; 12-13 into the BT tree (BT11)
+# 12-14 XR1 (BT session): LR_BT_OUT=1 = log the emulator's outgoing HCI / BCCMD / ACL control (diag only, not with LR_BT_LEAN)
+ifeq ($(LR_BT_OUT),1)
+CFLAGS += -DLR_BT_OUT=1
+endif
+# 12-14 XR3s (BT session): LR_BT_UPFIX=1 = the first-press link-up fix (patch_upfix.py)
+ifeq ($(LR_BT_UPFIX),1)
+CFLAGS += -DLR_BT_UPFIX=1
+endif
+# 12-15 fix C: LR_BT_EXITFIX=1 = the DS4 stays out of the list handed back to the XMB
+ifeq ($(LR_BT_EXITFIX),1)
+CFLAGS += -DLR_BT_EXITFIX=1
+endif
+ifeq ($(LR_BT_XR2),1)
+CFLAGS += -DLR_BT_XR2=1
+endif
 ifeq ($(LR_GXHOLD),1)
 CFLAGS += -DLR_GXHOLD=1
 endif
@@ -284,6 +299,10 @@ endif
 endif
 # 12-13 BT13 room: Prism's objects without loop-header copying / loop-invariant motion (size only; -Os = the ICE). Measured
 # 12-13: with the hold 0xFAE8 (1,304 B spare) against 0x101E8 at -O1 alone
+# 12-14 XR1: the BT13 size flags without BT_LEAN (diag room)
+ifeq ($(LR_BT_SMALL),1)
+$(filter ../prism/%,$(OBJS)): CFLAGS += -fno-tree-ch -fno-move-loop-invariants
+endif
 ifeq ($(LR_BT_LEAN),1)
 $(filter ../prism/%,$(OBJS)): CFLAGS += -fno-tree-ch -fno-move-loop-invariants
 endif

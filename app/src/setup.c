@@ -12,6 +12,9 @@
  *   map /dev_flash/ps2emu/ps2gxemu_stage2.bin=/dev_hdd0/tmp/prism_stage2.bin
  *   del /dev_hdd0/tmp/prism_setup_pending
  *   end if
+ *   if exist /dev_hdd0/game/PRSM00001/USRDIR/btfix.sprx
+ *   /loadprx_ps3?prx=/dev_hdd0/game/PRSM00001/USRDIR/btfix.sprx
+ *   end if
  *   # PRISM-APP-SETUP end
  *
  * plus two files the app carries in USRDIR/setup: the helper (-> /dev_hdd0/tmp) and the launcher
@@ -19,6 +22,10 @@
  * knows the lines have run. At the end, not the start: webMAN's parser jumps to the next "else" /
  * "end if" in the WHOLE file when a test fails, so a block in front of someone else's lines could
  * land in theirs (webMAN-MOD include/feat/script.h); and the comments avoid those words.
+ * 12-15: the btfix lines repair a Bluetooth DS4 that connects at the XMB but gives no input (the XMB also keeps its address
+ * as a DS3 after PS2 mode with a DS4; lr/resume/bt_ds4.md). The mark comes back at every start of the XMB, so the module
+ * runs at every one. "loadprx_ps3", NOT "loadprx.ps3": webMAN runs this file again after a PS3 game, with the module still
+ * loaded, and loadprx.ps3 UNLOADS a loaded module (webMAN-MOD include/cmd/loadprx_unloadprx.h); loadprx_ps3 leaves it.
  * Whatever else is in onxmb.bat stays as it was; the file as it was before is kept in
  * /dev_hdd0/tmp/prism_onxmb_backup.bat.
  *
@@ -63,18 +70,20 @@
 #define MARK_BEGIN	"# PRISM-APP-SETUP begin"
 #define MARK_END	"# PRISM-APP-SETUP end"
 #define NO_FILE_NOTE	"# (there was no onxmb.bat before Prism's setup)\n"
+#define BTFIX_PRX	"/dev_hdd0/game/PRSM00001/USRDIR/btfix.sprx"	/* 12-15 */
 #define BAT_MAX		(60 * 1024)
 #define BLOCK_MAX	1024
 
 /* v0.54: made at run time (the paths depend on the model); on a CECHC / CECHE the text is the same,
- * byte for byte, as the v0.15 - v0.53 constant */
+ * byte for byte, as the v0.15 - v0.53 constant; 12-15: plus the three btfix lines (block_refresh) */
 static const char *block_text(void)
 {
 	static char b[BLOCK_MAX];
 
 	snprintf(b, sizeof b, "%s: the Prism app (PRSM00001) wrote these lines; its SETTINGS page takes them out.\n"
 		"# They load Prism's PS2 helper for PS2 games from the SD card. Nothing is written to flash.\n"
-		"if exist %s\n%s%s\ndel %s\nend if\n%s\n", MARK_BEGIN, DST_STAGE2, MAP_LINE, DST_STAGE2, PENDING, MARK_END);
+		"if exist %s\n%s%s\ndel %s\nend if\n"
+		"if exist " BTFIX_PRX "\n/loadprx_ps3?prx=" BTFIX_PRX "\nend if\n%s\n", MARK_BEGIN, DST_STAGE2, MAP_LINE, DST_STAGE2, PENDING, MARK_END);
 	return b;
 }
 
@@ -604,6 +613,44 @@ void setup_read(void)
 	}
 }
 
+/* 12-15: a console set up by an older Prism has a block without the btfix lines, and SETTINGS offers it only "Remove". So at
+ * every start, a whole block of ours that is not today's text is replaced by it, in its place; every other byte of
+ * onxmb.bat stays. The file as it was is kept in ONXMB_OLD first. It takes effect when the XMB next comes up. Returns
+ * 1 = replaced, 0 = nothing to do, < 0 = not replaced. */
+#define ONXMB_OLD	"/dev_hdd0/tmp/prism_onxmb_before_update.bat"
+static int block_refresh(void)
+{
+	static char text[BAT_MAX + BLOCK_MAX + 4], back[BAT_MAX + 1];
+	const char *block = block_text();
+	char *b, *e;
+	int len, r;
+
+	if (su.state != SU_APP || !exists(BTFIX_PRX))
+		return 0;
+	len = bat_read();
+	b = strstr(bat, MARK_BEGIN);
+	e = b ? strstr(b, MARK_END) : NULL;
+	/* not whole, two of them, cut short by the buffer, or a zero byte inside: left alone */
+	if (!e || strstr(b + 1, MARK_BEGIN) || len >= BAT_MAX || (int)strlen(bat) != len)
+		return -1;
+	e += sizeof MARK_END - 1;
+	if (*e == '\r')
+		e++;
+	if (*e == '\n')
+		e++;
+	if ((size_t)(e - b) == strlen(block) && !memcmp(b, block, strlen(block)))
+		return 0;
+	if (len - (int)(e - b) + (int)strlen(block) > BAT_MAX)
+		return -2;
+	snprintf(text, sizeof text, "%.*s%s%s", (int)(b - bat), bat, block, e);
+	if (write_all(ONXMB_OLD, bat, len) || read_all(ONXMB_OLD, back, BAT_MAX) != len || memcmp(back, bat, len))
+		return -3;
+	r = bat_write(text);
+	if (r && !exists(ONXMB))
+		write_all(ONXMB, back, len);	/* the swap failed half way: the old file back */
+	return r ? -10 + r : 1;
+}
+
 /* v0.82: an app update brings a new PS2 helper (and launcher image), but only setup_install() copied them, and on a
  * console already set up (SU_APP) SETTINGS offers only "Remove": 0.82's CECHA fix (lr_hw5a) never reached the tester,
  * whose round-2 prism_a01.log still began "PRISM LR 2026-11-24-a01k11" (the CECHA review session, 2026-11-27). So at every start, a
@@ -616,6 +663,18 @@ int setup_refresh(char *msg, int n)
 	int done = 0, r = 0, helper = 0, carrier = 0;
 
 	msg[0] = 0;
+	r = block_refresh();
+	if (r)
+	{
+		lg = fopen("/dev_hdd0/tmp/prism_setup.log", "a");
+		if (lg)
+		{
+			fprintf(lg, "refresh: Prism's lines in %s: %d\n", ONXMB, r);
+			fclose(lg);
+		}
+		setup_read();
+	}
+	r = 0;
 	if (su.state != SU_APP || !su.shipped || (su.stage2 != 0 && su.carrier != 0))
 		return 0;
 	lg = fopen("/dev_hdd0/tmp/prism_setup.log", "a");

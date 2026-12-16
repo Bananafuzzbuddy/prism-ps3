@@ -1,0 +1,22 @@
+/* made by gen_code.py: addresses and SHA-256 hashes of VSH 4.93 code ranges; do not edit */
+#define CODE_N 8
+static const u32 g_range[CODE_N][2] = {       /* address, words */
+	{ 0x46b238u, 265 },	/* the two record calls and all between them */
+	{ 0x47d508u, 20 },	/* begin, end */
+	{ 0x47d48cu, 27 },	/* setting id to name */
+	{ 0x47d960u, 48 },	/* set */
+	{ 0x47e354u, 94 },	/* get */
+	{ 0x47fcdcu, 22 },	/* registry object */
+	{ 0x6916f8u, 22 },	/* controller ids */
+	{ 0x691770u, 8 },	/* hid ids */
+};
+static const u32 g_hash[CODE_N][8] = {
+	{ 0x3d18dd7au, 0x36c8c8a5u, 0x50df093fu, 0x65e88115u, 0x383eaec1u, 0x89f231d8u, 0xd2b907a0u, 0xcd54d655u },
+	{ 0x9796b2f6u, 0x87ac836fu, 0x1eb22fb9u, 0x17026bf1u, 0x86fb23d1u, 0x6ad58ef6u, 0x09e885a7u, 0xa38435beu },
+	{ 0x9463e569u, 0x4cc0a265u, 0xc2fb179bu, 0x40941102u, 0x78415a0cu, 0x3e685d38u, 0x6b4e5bddu, 0x3ba4daa6u },
+	{ 0x1aa48ee9u, 0x33414573u, 0x8e04788au, 0xfae1d626u, 0xffb5f9c8u, 0x1919de29u, 0x7ed64b63u, 0x7071662du },
+	{ 0xc615f054u, 0xc0bfffdfu, 0xd2e47ca2u, 0x242d3cb4u, 0x03f88913u, 0xe2997b69u, 0xedcb47a4u, 0xb5a57d11u },
+	{ 0x68d40bb1u, 0x7bdf2a5cu, 0xd6c4b022u, 0xabd84bfbu, 0x825de963u, 0x139b490eu, 0x5f43052bu, 0xfe6a30d2u },
+	{ 0xbb94fd8fu, 0x3ca8dcf6u, 0x17e4dcf7u, 0x4c78a045u, 0xf04bfc5au, 0xbc2b94e5u, 0xd75eae64u, 0x8c7ebb72u },
+	{ 0xcabdca87u, 0x5fb6e039u, 0x36229e36u, 0xcf04d603u, 0x17a444e3u, 0xa17f50aau, 0xb789af82u, 0x57987144u },
+};

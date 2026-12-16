@@ -74,9 +74,8 @@ On a CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started throu
 - CECHC / CECHE only, and only for games started through Prism's OPL entry: not for games Prism starts directly.
   Other PS3 models: future implementation.
 - Tested on one console with two DS4s (v2) at once in one game (WWE), with the PS button menu.
-- The first connection after a game starts sometimes doesn't take: the light flashes for up to about 40 seconds,
-  then stops. Press PS again and it connects.
 - A DS4 paired with another console (a PS4 too) has to be paired with this PS3 again.
+- A DualSense Edge and a standard DualSense also worked, in our test on one console.
 - Not every game or pad has been tested.
 
 ### Known issues
@@ -88,10 +87,17 @@ On a CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games started throu
   before starting. On a CECHC / CECHE, USB devices also reconnect about 15 seconds late after an OPL game starts; a fix
   is being worked on.
 
-- After playing a PS2 game on a CECHC / CECHE, a DS4 can show as connected at the XMB but give no input. This has
-  also been seen after a PS2 disc started without Prism; the cause is not known yet. Turning the DS4 or the PS3 off
-  does not fix it. Fix: re-register the DS4 at the XMB: Settings > Accessory Settings > Manage Bluetooth Devices >
-  Register New Device, then hold SHARE + PS on the DS4. Prism does not change your Bluetooth pairings.
+- **Black screen when a PS2 game starts.** On our test console, a PS2 game start sometimes stayed on a black screen before the PlayStation 2 logo.
+  Cause not found. The front power button did nothing there: we had to turn the console off at the back.
+
+- **A DS4 connects at the XMB but does nothing (CECHC / CECHE, after using Bluetooth DS4 in OPL with 0.95).**
+  - On 4.93: use Settings > "Repair a DS4 at the XMB", then restart the PS3.
+  - On other firmware Prism cannot repair this yet. Use the DS4 with a USB cable, or pair it again: on our console that helped until the next restart.
+  - Please do not delete the DS4 under Manage Bluetooth Devices to fix this: Prism can then no longer tell the false entry from a real PS3 controller.
+
+- **Too many Bluetooth controllers in OPL (CECHC / CECHE).** Use at most four Bluetooth controllers at once. In our one test, four connected and
+  worked, but when a controller was connected during the game (we are not sure which one), all of them kept reconnecting and gave wrong input.
+  Extra controllers on a cable are fine. If it happens, quit to the XMB: there everything worked again.
 
 ## Status
 
@@ -125,6 +131,9 @@ on, Prism's Settings screen turns it off for you with one choice.
   lines to `/dev_hdd0/autoexec.bat` (webMAN MOD runs it at start-up). Turning it off takes them out again.
 - "Bluetooth DS4 in OPL" (optional, off by default) keeps a copy of the PS3's DS4 pairing in
   `/dev_hdd0/tmp/prism_bt.key` while it is on. Turning it off deletes that file.
+- "Repair a DS4 at the XMB" removes false DS4 entries from the PS3's own controller list, only when you choose it.
+- With PS2 play set up, a small XMB plugin wakes up a Bluetooth DS4 that does nothing at the XMB. It is in the same `onxmb.bat` lines.
+- With the PS2 netemu patch installed, every start of Prism puts its own `/dev_hdd0/tmp/prism_ne.cht` (game patches) back. Hand edits there are lost.
 - Prism writes to flash only if you choose to install the PS2 netemu patch.
 
 ## Source
@@ -140,13 +149,13 @@ on, Prism's Settings screen turns it off for you with one choice.
 | `ne/` | the PS2 netemu patch: its source (`ne/src`), build (`ne/build_ne.sh`), the patch tools and the released `ne56rel.nepatch` (Prism's own bytes only: no Sony code) |
 | `ne/cleanroom/` | the specs the clean-room network code was written from, and where every part came from |
 | `selfkit/` | the clean-room library Prism uses to rebuild the console's netemu file (`app/build_app.sh` expects it at `netemu/selfkit_cr`) |
-| `vshplug/` | the XMB plugins: Prism face at start-up, and the memory card plugin (`src/vmcreg.c`) |
+| `vshplug/` | the XMB plugins: Prism face at start-up (`build_mod39.sh`), the memory card plugin (`src/vmcreg.c`) and the two Bluetooth DS4 repair plugins (`src/btfix.c`, `src/ctlfix.c`; `build_plugins.sh`) |
 
 Building needs the ps3dev toolchain and PSL1GHT under Linux or WSL; `app/tools` has the notes. The
 build has only ever been run on the author's PC, so expect to adjust paths. The helper is
-reproducible. The CECHC / CECHE helper 0.95 ships for OPL games (`out/lr_opl_bt13h_g5.bin`) is
-`LR_OPL=1 LR_REL=1 LR_HUBFIX=1 LR_REL_PB=1 LR_BT=10 LR_BT_LEAN=1 LR_GXHOLD=1 bash build.sh <copy of tree> 5 lr_opl_bt13h_g5`,
-byte for byte (checked 2026-12-13).
+reproducible. The CECHC / CECHE helper 0.95.1 ships for OPL games (`out/lr_opl_bt15b_g5.bin`) is
+`LR_OPL=1 LR_REL=1 LR_HUBFIX=1 LR_REL_PB=1 LR_BT=10 LR_BT_LEAN=1 LR_GXHOLD=1 LR_BT_UPFIX=1 LR_BT_EXITFIX=1 bash build.sh <copy of tree> 5 lr_opl_bt15b_g5`,
+byte for byte (checked 2026-12-15).
 
 The netemu patch rebuilds byte for byte from `ne/` with ps3dev's ppu-gcc and your own console's stock
 `ps2_netemu.elf` (4.93, sha1 e92af025…): `bash ne/build_ne.sh ne/out`, then `ne/tools/ne_patch.py` and

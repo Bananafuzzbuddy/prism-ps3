@@ -55,10 +55,14 @@ count = 0
 # Both are copied BEFORE the name / path scrub and every refusal below, like any other file.
 APP_SRC_FROM = os.environ.get("APP_SRC_FROM", "")
 APP_SRC_FILES = [f for f in os.environ.get("APP_SRC_FILES", "").split(",") if f]
-PRISM_TREE_FROM = os.environ.get("PRISM_TREE_FROM", "")
+# 0.95.1: these default to the ship set the package is built from (OPL_SET), so that leaving the variables out can no longer
+# publish another helper's source. An empty value still means "the live folder".
+OPL_SET = "opl/carrier/out/release_096rc"
+PRISM_TREE_FROM = os.environ.get("PRISM_TREE_FROM", OPL_SET + "/tree_prism")
+PRISM_TREE_EXACT = os.environ.get("PRISM_TREE_EXACT", "1")
 #   GXEMU_MAKEFILE_FROM=<file under lr>        0.95: tree/ps2emu_stage2/gxemu/Makefile from that frozen copy (BT13's, with
 #                                              the LR_BT / LR_BT_LEAN blocks lr/tree's lacks; release_095/tree_gxemu/Makefile)
-GXEMU_MAKEFILE_FROM = os.environ.get("GXEMU_MAKEFILE_FROM", "")
+GXEMU_MAKEFILE_FROM = os.environ.get("GXEMU_MAKEFILE_FROM", OPL_SET + "/tree_gxemu/Makefile")
 # the app
 count += copy_tree("app/src")
 for _f in APP_SRC_FILES:
@@ -81,7 +85,7 @@ LEFT_OUT_TOOLS = ("edat.py",)
 # v0.74: mk_minis2.py is a bench one-off that only works with edat.py beside it: left out with it
 BENCH_ONLY = ("mk_minis2.py",)
 count += copy_tree("app/tools", keep=lambda f: (want_source(f) or f == "font_ps3_atlas.png") and not f.startswith("expect_probe")
-                   and f not in LEFT_OUT_TOOLS and f not in BENCH_ONLY and f != "vshplug_build_mod39.sh")	# 0.90: published as vshplug/build_mod39.sh
+                   and f not in LEFT_OUT_TOOLS and f not in BENCH_ONLY and f not in ("vshplug_build_mod39.sh", "vshplug_build_plugins.sh"))	# 0.90: published as vshplug/build_mod39.sh
 count += copy_tree("app/db")
 count += copy_tree("app/boot")
 count += copy_tree("app/sprx")
@@ -113,7 +117,7 @@ for d in ("tree/debug", "tree/lv1", "tree/lv2", "tree/ps2emu", "tree/ps2emu_stag
             sys.exit("PRISM_TREE_FROM %s is not a folder" % _src)
         count += copy_tree(d)	# the live folder first, then every frozen file over it (a frozen copy may hold changed files only)
         _extra = sorted(set(f for f in os.listdir(os.path.join(repo, d)) if want_source(f)) - set(os.listdir(_src)))
-        if _extra and os.environ.get("PRISM_TREE_EXACT") == "1":
+        if _extra and PRISM_TREE_EXACT == "1":
             # 0.95: the frozen copy is the WHOLE folder (BT13's tree_prism: 16 files; lr/tree's later lr_mtap.c is not
             # in the build that ships), so the published folder is exactly it
             for _f in _extra:
@@ -136,7 +140,7 @@ if GXEMU_MAKEFILE_FROM:
     print("tree/ps2emu_stage2/gxemu/Makefile from the frozen copy %s" % GXEMU_MAKEFILE_FROM)
 # 0.86.1: and build_hw.sh, the CECHA / CECHB helper's build (out/lr_hw5c.bin): missing from 0.82 to 0.86
 for f in ("build.sh", "build_hw.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5c.bin", "out/lr_hw5c.tested",
-          "out/lr_opl_bt13h_g5.bin", "out/lr_opl_bt13h_g5.tested"):	# 0.95: the CECHC / CECHE OPL helper (BT13+hold)
+          "out/lr_opl_bt15b_g5.bin", "out/lr_opl_bt15b_g5.tested"):	# 0.95.1: the CECHC / CECHE OPL helper (BT15b)
     copy_file(f)
     count += 1
 # 0.86: OPL for Prism (lr/opl, AFL-3.0: OPL's licence; the helper in tree/ stays GPL-3.0, shipped side by side). ONLY
@@ -158,7 +162,7 @@ OPL_PUBLIC = ("opl/README.md", "opl/LICENSE_OPL_AFL-3.0.txt",
 # 0.95 (12-13): the carrier 0.95 ships is release_095's M17, for both console families. Their OPL source (AFL-3.0): each fork diff with the script that built it, the build scripts and the usbd
 # hub-port diff, all from the ship set's FROZEN copies, each checked against its SHA256SUMS. The embedded usbd .irx
 # binaries and the .iso images stay out (built from the above).
-OPL_SET = "opl/carrier/out/release_095"
+# (OPL_SET itself: near the top, 0.95.1)
 # Bananafuzzbuddy 12-13: 0.95 is the M17-both package (both families get M17), so only M17's source is published
 OPL_SET_FILES = ("opl_prism_m17.diff", "apply_prism_m17.py", "build_var_m17.sh", "usbd_H_hubport_intdis.diff")
 for f in OPL_PUBLIC:
@@ -169,6 +173,13 @@ for _ln in open(os.path.join(lr, OPL_SET, "SHA256SUMS")):
     if _ln.strip():
         _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
 import hashlib	# noqa: E402
+# 0.95.1: the published helper is the ship set's, and the one the app itself is pinned to
+_h = hashlib.sha256(open(os.path.join(lr, "out/lr_opl_bt15b_g5.bin"), "rb").read()).hexdigest()
+if _h != _sums.get("lr_opl_bt15b_g5.bin") or _h not in open(os.path.join(lr, "app/src/opl_core.c"), encoding="utf-8").read():
+    sys.exit("out/lr_opl_bt15b_g5.bin is not the helper the ship set and app/src/opl_core.c name")
+for _n, _v in _sums.items():	# and the frozen source is what SHA256SUMS lists
+    if _n.startswith(("tree_prism/", "tree_gxemu/")) and hashlib.sha256(open(os.path.join(lr, OPL_SET, _n), "rb").read()).hexdigest() != _v:
+        sys.exit("the ship set's %s is not the one its SHA256SUMS names" % _n)
 _opl_to = []
 for _f in OPL_SET_FILES:
     if hashlib.sha256(open(os.path.join(lr, OPL_SET, _f), "rb").read()).hexdigest() != _sums.get(_f):
@@ -198,12 +209,37 @@ for _f in VSH_SRC:
     copy_file("vshplug/" + _f)
     count += 1
 copy_file("app/tools/vshplug_build_mod39.sh", "vshplug/build_mod39.sh")
-count += 1
-VSH_ALLOWED = {"vshplug/" + _f for _f in VSH_SRC} | {"vshplug/build_mod39.sh"}
+copy_file("app/tools/vshplug_build_plugins.sh", "vshplug/build_plugins.sh")
+count += 2
+# 0.95.1: the two Bluetooth DS4 plugins the package carries, btfix and ctlfix: their own files only. They build with the SAME
+# tools and shared files as vmcreg (checked here), and nothing else of those two work folders is published (stand-ins, run logs,
+# the bench-only ctldry / ctlwipe / ctlrest).
+VSH_SHARED = ("build.sh", "stubgen.py", "prxgen.py", "prxlib.py", "prxcheck.py", "relink_check.py", "stubcheck.py", "src/prxcrt.S",
+              "src/halo.S", "src/prx.ld", "src/plugin.h", "src/plug_util.h", "src/prx_rt.h", "src/calldesc.h")
+PLUGINS = (("../re/work/bt_fixb_fe/rel", ("src/btfix.c", "src/btfix.imports")),
+           ("../re/work/ctlclean_d8/plug", ("src/ctlfix.c", "src/ctlfix.imports", "src/ctlcore.h", "src/vsh_code.h")))
+for _d, _fs in PLUGINS:
+    for _f in VSH_SHARED:
+        if open(os.path.join(lr, _d, _f), "rb").read() != open(os.path.join(lr, "vshplug", _f), "rb").read():
+            sys.exit("%s/%s is not lr/vshplug's: the published tools would not build that plugin" % (_d, _f))
+    for _f in _fs:
+        copy_file(_d + "/" + _f, "vshplug/" + _f)
+        VSH_SRC.append(_f)
+        count += 1
+VSH_ALLOWED = {"vshplug/" + _f for _f in VSH_SRC} | {"vshplug/build_mod39.sh", "vshplug/build_plugins.sh"}
 # the PS2-side launcher image's source
 count += copy_tree("launcher/ui", keep=lambda f: want_source(f) or f.endswith((".ttf", ".png")))
+# 0.95.1: the live launcher/ui has the 12-08 .zso work, which is in no shipped image. While the package still carries the old
+# carrier.iso, its source stays the one published with 0.95 (kept in app/repo/launcher_ui_3d06a661).
+if hashlib.sha256(open(os.path.join(lr, "app/setup/carrier.iso"), "rb").read()).hexdigest().startswith("3d06a661"):
+    for _f in ("main.c", "card_opl.h"):
+        copy_file("app/repo/launcher_ui_3d06a661/" + _f, "launcher/ui/" + _f)
+    print("launcher/ui: main.c and card_opl.h as published with 0.95 (carrier.iso is unchanged)")
 # the front page and the papers
-for src, dst in (("app/repo/README.md", "README.md"), ("app/repo/THANKS.md", "THANKS.md"), ("app/LICENSE", "LICENSE"), ("app/NOTICE.md", "NOTICE.md"),
+# 0.95.1: FEATURES.md (public since 12-14, until now on no list: an export would have deleted it). TEXTS_FROM=<folder under lr>
+# takes README.md and FEATURES.md from a release pack's ready/ folder. EXPORT_DRAFT=1 = a dry run: texts that are not final only warn.
+TEXTS_FROM = os.environ.get("TEXTS_FROM", "app/repo")
+for src, dst in ((TEXTS_FROM + "/README.md", "README.md"), (TEXTS_FROM + "/FEATURES.md", "FEATURES.md"), ("app/repo/THANKS.md", "THANKS.md"), ("app/LICENSE", "LICENSE"), ("app/NOTICE.md", "NOTICE.md"),
                  ("app/TERMS.md", "TERMS.md"), ("app/INSTALL.md", "INSTALL.md")):
     copy_file(src, dst)
     count += 1
@@ -311,6 +347,65 @@ elif b"{{SUPPORT_LINK}}" in page:
 
 # ---- refuse anything that must not be published ----
 bad = []
+# 0.95.1: the front page links the feature list, both are this version's, and no result is still open
+_ver = re.search(r'APP_VERSION\s+"([0-9.]+)', open(os.path.join(lr, "app/src/version.h"), encoding="utf-8").read()).group(1)
+_rm, _ft = (open(os.path.join(repo, _n), encoding="utf-8").read() for _n in ("README.md", "FEATURES.md"))
+open_texts = []
+if "](FEATURES.md)" not in _rm:
+    bad.append(("README.md", "does not link FEATURES.md"))
+if "(%s)" % _ver not in _ft.split("\n", 1)[0]:
+    open_texts.append(("FEATURES.md", "its heading is not version %s" % _ver))
+for _n, _t in (("README.md", _rm), ("FEATURES.md", _ft)):
+    if "RESULT OPEN" in _t:
+        open_texts.append((_n, "still has %d open result(s)" % _t.count("RESULT OPEN")))
+if os.environ.get("EXPORT_DRAFT") == "1":
+    for _x in open_texts:
+        print("DRAFT, not final: %s %s" % _x)
+else:
+    bad += open_texts
+# 0.95.1: no run of Sony's XMB code, written as C words (8 in a row that stand in vsh.elf; a run of few different words is not code)
+_vsh = os.path.join(lr, "..", "re", "out", "vsh", "vsh.elf")
+if not os.path.isfile(_vsh):
+    sys.exit("no re/out/vsh/vsh.elf: the check for Sony's code words would be blind")
+_vsh = open(_vsh, "rb").read()
+_runs = {hash(_vsh[_i:_i + 32]) for _i in range(0, len(_vsh) - 31, 4)}
+
+
+# looked at by hand 12-15, not Sony's code: the linker's generic import stub
+SONY_WORDS_OK = {"vshplug/stubcheck.py": 3}
+
+
+def _sha256_k():
+    """the SHA-256 standard's 64 constants (cube roots of the first 64 primes): any SHA-256 has them, VSH too"""
+    primes = [n for n in range(2, 312) if all(n % d for d in range(2, n))]
+    out = []
+    for q in primes:
+        lo, hi = 0, 8 << 32	# floor(cbrt(q) * 2^32), whole numbers only
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if mid ** 3 <= q << 96 else (lo, mid)
+        out.append((lo & 0xFFFFFFFF).to_bytes(4, "big"))
+    return out
+
+
+SHA_K = b"".join(_sha256_k())
+if len(SHA_K) != 256 or SHA_K[:4].hex() != "428a2f98" or SHA_K[-4:].hex() != "c67178f2":
+    sys.exit("the SHA-256 constants were made wrongly")
+
+
+def sony_words(text):
+    n = 0
+    for m in re.finditer(rb"(?:0x[0-9A-Fa-f]{8}[uUlL]*\s*,\s*){8,}", text):
+        w = [bytes.fromhex(x.decode()) for x in re.findall(rb"0x([0-9A-Fa-f]{8})", m.group(0))]
+        for i in range(len(w) - 7):
+            r = b"".join(w[i:i + 8])
+            if len(set(w[i:i + 8])) >= 5 and hash(r) in _runs and r in _vsh and r not in SHA_K:
+                n += 1
+    return n
+
+
+if sony_words(b"".join(b"0x%s, " % _vsh[_i:_i + 4].hex().encode() for _i in range(0x100000, 0x100080, 4))) == 0:
+    sys.exit("the check for Sony's code words does not find a planted run")
 # key VALUES, not only key-file names: every long hex constant in the tools left out for holding keys (v0.66)
 KEYS = set()
 for t in LEFT_OUT_TOOLS:
@@ -364,6 +459,10 @@ for root, dirs, files in os.walk(repo):
             for _n in (b"vsh.elf", b"ref_private", b"console_logs", b"import emu_run", b"from emu_run", b"emu_run.py\"", b"emu_run.py'"):
                 if _n in _t1:
                     bad.append((rel, "a vshplug tool that names %s (it would read private files)" % _n.decode()))
+        if low.endswith(SRC_EXT):
+            _n = sony_words(open(p, "rb").read())
+            if _n > SONY_WORDS_OK.get(rel, 0):
+                bad.append((rel, "holds Sony's XMB code as words (%d runs of 8)" % _n))
         if size > 3 * 1024 * 1024:
             bad.append((rel, "over 3 MB (%d)" % size))
         if f in LEFT_OUT_TOOLS:

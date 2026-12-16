@@ -55,28 +55,82 @@
 #endif
 #define BT_NIN		4
 
+#if defined(PS2HWEMU)
+/* A01 (ps2_emu, CECHA/B; BT session 12-14, lr/re_notes/hwemu_bt_map_2026-12-14.md): the same Sony stack, other addresses */
+#define BT_HCI_IN	0x167154
+#define BT_PUT		0x0FD4C4
+#define BT_HIDUP	0x1025E0
+#define BT_HIDUP_W3	0xFBE10098	/* its 4th word (gx: std r30) */
+#define BT_NSPIN	0		/* ps2_emu's SC / SD / bt_lib handlers have no `b .` spins */
+#define BT_LKR		0x14CFC4
+#define BT_ADD		0x14C9D0
+#define BT_PAD		0x1A364
+#define BT_PAD_W2	0xF821FF81
+#define BT_PAD_W3	0xFBC10070
+#define BT_SCQ		0x4F6A16
+#define BT_SLOTS	0x4F9A98
+#define BT_EXPECT	0x44B20
+#define BT_HIDADD	0x1031F0
+#define BT_DATA		0x155814
+#define BT_LINKUP	0x1549A4
+#define BT_FIND		0x15D1D0
+#define BT_TOC_RDY	0x2E68		/* the TOC slots (TOC - n), gx values below */
+#define BT_TOC_C	0x2E38
+#define BT_TOC_REG	0x7AF0
+#define BT_TOC_HD	0		/* the link thread's command head and awake word: no twin found (logged as 0) */
+#define BT_TOC_AW	0
+#define BT_TOC_PORTS	0
+#define BT_TOC_FREE	0x7A78
+#if LR_BT >= 11
+#error "A01: LR_BT >= 11 (bt_reg) reads the pad ports word, which has no A01 twin yet"
+#endif
+#else
+#define BT_HIDUP_W3	0xFBC10090
+#define BT_NSPIN	10
+#define BT_PAD_W2	0xF821FF71
+#define BT_PAD_W3	0xFBA10078
+#define BT_TOC_RDY	7032
+#define BT_TOC_C	6992
+#define BT_TOC_REG	24520
+#define BT_TOC_HD	22576
+#define BT_TOC_AW	22584
+#define BT_TOC_PORTS	24472
+#define BT_TOC_FREE	24408
 #define BT_HCI_IN	0x2294FC	/* (msg, type): msg+0 = data, msg+8 = length; type 5 = HCI event */
 #define BT_PUT		0x1E41E8	/* (queue, class, msg) */
 #define BT_HIDUP	0x1E6B14	/* (msg): u16 prim, u8 idx, u8 type, u16 len, data at +8 (prim 0x8009) */
+#endif
 
 /* the ten spins (b . = 0x48000000) and where each one's handler exits */
+#if BT_NSPIN
 static const u32 bt_site[10] = { 0x1E6FAC, 0x2044AC, 0x2044D4, 0x2044D8, 0x204514, 0x204550,
 				 0x2052A8, 0x20531C, 0x205394, 0x205424 };
 static const u32 bt_land[10] = { 0x1E6FB0, 0x204554, 0x204554, 0x204554, 0x204554, 0x204554,
 				 0x2054C8, 0x2054C8, 0x2054C8, 0x2054C8 };
 /* the first word at each landing: ld r0,128(r1) / ld r3,16(r31) / ld r3,136(r31) */
 static const u32 bt_lword[3] = { 0xE8010080, 0xE87F0010, 0xE87F0088 };
+#endif
 
 typedef u64 (*bt_f1)(u64);
 typedef u64 (*bt_f2)(u64, u64);
 typedef u64 (*bt_f3)(u64, u64, u64);
 
 #if LR_BT >= 2
+#if !defined(PS2HWEMU)
 #define BT_LKR		0x216C38	/* (BD_ADDR_T *): the DM's link-key request */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_ADD		0x2166C0	/* (msg): the DM's handler for prim 0x2C08 (add / update a device), returns 1 */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_PAD		0x7E540		/* (idx, report, len): the pad copy */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_SCQ		0x328FEA	/* u16: the SC's queue; 0xFFFF until it registers (a put to it panics) */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_SLOTS	0x17791A8	/* u64[16]: the pad slots by index */
+#endif
 static f_desc_t bt_add_f = { (void *)BT_ADD, (void *)TOC };
 #endif
 #if LR_BT >= 4
@@ -97,9 +151,13 @@ static void bt_reg(void);
 #define BT_NREC		32
 #endif
 #if LR_BT >= 6
+#if !defined(PS2HWEMU)
 #define BT_EXPECT	0x93C98		/* (u8 bd[6], most significant byte first): BL2LNK command 2 -> 0x1E7420 -> HIDH record */
+#endif
 #if LR_BT >= 7
+#if !defined(PS2HWEMU)
 #define BT_HIDADD	0x1E7420	/* (BD_ADDR_T as u64): count / ready checks, then the add message to HIDH (queue 45) */
+#endif
 static f_desc_t bt_exp_f = { (void *)BT_HIDADD, (void *)TOC };
 #else
 static f_desc_t bt_exp_f = { (void *)BT_EXPECT, (void *)TOC };
@@ -107,9 +165,15 @@ static f_desc_t bt_exp_f = { (void *)BT_EXPECT, (void *)TOC };
 #endif
 
 #if LR_BT >= 7
+#if !defined(PS2HWEMU)
 #define BT_DATA		0x220B18	/* (msg): L2CAP data in, queue 5 class 3; u16 handle | flags at 0. Unknown link = freed */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_LINKUP	0x21FDCC	/* (msg): the DM's link-up, prim 0x2005, same queue; u16 handle at 6 */
+#endif
+#if !defined(PS2HWEMU)
 #define BT_FIND		0x2279E0	/* (handle): the L2CAP link record or 0 */
+#endif
 static f_desc_t bt_find_f = { (void *)BT_FIND, (void *)TOC };
 #define BT_NHOLD	4
 #endif
@@ -133,6 +197,9 @@ static struct bt_s
 #endif
 #if LR_BT >= 7
 	f_desc_t dat_o, up_o;
+#if defined(LR_BT_EXITFIX)
+	f_desc_t exl_o;
+#endif
 	u64 hold[BT_NHOLD];
 	u8 dead[BT_NHOLD];
 #endif
@@ -292,8 +359,8 @@ static void __attribute__((noinline)) bt_expect(const u8 *d)
 		 * 0x800B in 4 runs): call the step that messages HIDH directly. a / t = that thread's awake word and the type of
 		 * the command at its head (ff = none) */
 		{
-			u32 rdy = **(const volatile u8 * const *)(u64)(TOC - 7032);
-			u64 hd = **(const volatile u64 * const *)(u64)(TOC - 22576), x = 0xFFFF;
+			u32 rdy = **(const volatile u8 * const *)(u64)(TOC - BT_TOC_RDY);
+			u64 hd = BT_TOC_HD ? **(const volatile u64 * const *)(u64)(TOC - BT_TOC_HD) : 0, x = 0xFFFF;
 
 #if LR_BT >= 9
 			/* BT10: a DS4 the PS3 already lists as a controller (/setting/bt/controllerN, saved after the first BT connection)
@@ -303,7 +370,7 @@ static void __attribute__((noinline)) bt_expect(const u8 *d)
 			if (rdy && !S.exp[k])
 			{
 				/* entry +6: the address most significant byte first = nap (u16), then uap and the lap (u32) */
-				const u8 *rg = *(const u8 * const *)(u64)(TOC - 24520);
+				const u8 *rg = *(const u8 * const *)(u64)(TOC - BT_TOC_REG);
 				u32 lo = (u32)q[4] << 24 | (*(const u32 *)q & 0xFFFFFF), e;
 
 				for (e = 0; e < 16; e++, rg += 12)
@@ -322,22 +389,22 @@ static void __attribute__((noinline)) bt_expect(const u8 *d)
 #if LR_BT >= 11
 			bt_reg();
 #endif
-			lr_log("bt w k%d r%d c%d a%x t%x x%x\n", k, rdy, **(const volatile u8 * const *)(u64)(TOC - 6992),
-			       **(const volatile u32 * const *)(u64)(TOC - 22584), hd ? *(const u8 *)hd : 0xFF, (u32)x);
+			lr_log("bt w k%d r%d c%d a%x t%x x%x\n", k, rdy, **(const volatile u8 * const *)(u64)(TOC - BT_TOC_C),
+			       (BT_TOC_AW ? **(const volatile u32 * const *)(u64)(TOC - BT_TOC_AW) : 0), hd ? *(const u8 *)hd : 0xFF, (u32)x);
 			bt_flush();
 		}
 #else
 		if (S.exp[k] || q[6] != bd[0] || q[7] != bd[1] || q[4] != bd[2] || q[1] != bd[3] || q[2] != bd[4] || q[3] != bd[5])
 			continue;
 		/* 0x1E7420 drops the request while the ready byte is 0: then try again at the next connection */
-		u32 rdy = **(const volatile u8 * const *)(u64)(TOC - 7032);
+		u32 rdy = **(const volatile u8 * const *)(u64)(TOC - BT_TOC_RDY);
 
 		if (rdy)
 		{
 			S.exp[k] = 1;
 			((bt_f1)(void *)&bt_exp_f)((u64)bd);
 		}
-		lr_log("bt w k%d r%d c%d\n", k, rdy, **(const volatile u8 * const *)(u64)(TOC - 6992));
+		lr_log("bt w k%d r%d c%d\n", k, rdy, **(const volatile u8 * const *)(u64)(TOC - BT_TOC_C));
 		bt_flush();
 #endif
 	}
@@ -378,6 +445,9 @@ static void __attribute__((noinline)) bt_release(u32 h)
 	}
 }
 
+#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+static void bt_kick(u32 h);
+#endif
 PS2EMU_HOOKED_FUNCTION(u64, bt_data, (u64 msg))
 {
 	u32 h = *(const u16 *)msg & 0xFFF;
@@ -394,6 +464,9 @@ PS2EMU_HOOKED_FUNCTION(u64, bt_data, (u64 msg))
 #else
 				bt_rec(1, (u16)h, (u8)k, 0, 0);
 #endif
+#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+				bt_kick(h);
+#endif
 				return 0;
 			}
 	return ((bt_f1)(void *)&S.dat_o)(msg);
@@ -409,6 +482,35 @@ PS2EMU_HOOKED_FUNCTION(u64, bt_up, (u64 msg))
 	bt_release(h);
 	return r;
 }
+
+#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+/* XR3s (12-14): the first-press stall. 0x2154A0(handle, 1) = the ACL-in callback that sends the DM's link-up; it does
+ * so only for a state-2 record, once (+0x15 bit0). The DS4's first packet comes before the record is state 2 */
+#define BT_DMCC		0x2138F4	/* (bd, handle, x): the DM's connection-complete handler: the record -> state 2 */
+#define BT_ACLUP	0x2154A0
+static f_desc_t bt_cc_o, bt_aclup_f = { (void *)BT_ACLUP, (void *)TOC };
+
+static void __attribute__((noinline)) bt_kick(u32 h)
+{
+	int k;
+
+	for (k = 0; k < BT_NHOLD; k++)
+		if (S.hold[k] && !S.dead[k] && (*(const u16 *)S.hold[k] & 0xFFF) == h)
+		{
+			lr_log("bt U %x\n", h);
+			((bt_f2)(void *)&bt_aclup_f)(h, 1);
+			return;
+		}
+}
+
+PS2EMU_HOOKED_FUNCTION(u64, bt_cc, (u64 bd, u64 hd, u64 x))
+{
+	u64 r = ((bt_f3)(void *)&bt_cc_o)(bd, hd, x);
+
+	bt_kick((u32)hd & 0xFFF);
+	return r;
+}
+#endif
 #endif
 
 PS2EMU_HOOKED_FUNCTION(u64, bt_hci, (u64 msg, u64 type))
@@ -514,8 +616,8 @@ PS2EMU_HOOKED_FUNCTION(u64, bt_put, (u64 q, u64 cls, u64 msg))
  * at > 6 ports in use, or when the entry's port already has one */
 static void __attribute__((noinline)) bt_reg(void)
 {
-	const u8 *rg = *(const u8 * const *)(u64)(TOC - 24520);
-	const u64 *pt = *(const u64 * const *)(u64)(TOC - 24472);
+	const u8 *rg = *(const u8 * const *)(u64)(TOC - BT_TOC_REG);
+	const u64 *pt = *(const u64 * const *)(u64)(TOC - BT_TOC_PORTS);
 	u8 ix[16];
 	u32 e, n = 0, c = 0;
 
@@ -526,7 +628,7 @@ static void __attribute__((noinline)) bt_reg(void)
 	}
 	for (e = 0; e < 8; e++)
 		n += pt[3 * e] != 0;
-	bt_line('r', n << 16 | **(const volatile u32 * const *)(u64)(TOC - 24408), c, ix);
+	bt_line('r', n << 16 | **(const volatile u32 * const *)(u64)(TOC - BT_TOC_FREE), c, ix);
 	bt_line('R', 0, 0, ix + 6);
 }
 #endif
@@ -735,7 +837,88 @@ static void bt_keys_read(void)
 }
 #endif
 
+#if defined(LR_BT_OUT) && !defined(PS2HWEMU) && !defined(BT_LEAN)
+/* 12-14 XR1 (BT session, Bananafuzzbuddy: "fix so when we get back from OPL DS4 controllers still work"): log what the
+ * emulator SENDS to the BT chip. 0x1E5924(type, buf, len) = the one send point (5 = HCI command, incl. the CSR
+ * vendor 0xFC00 BCCMD wrapper; 6 = ACL). Lines: "bt o <opcode> <plen> <10 param bytes>"; a vendor command adds
+ * "bt O <n><varid:4> 0 <BCCMD data bytes>"; ACL out that is not an interrupt-channel DATA report: "bt a <len><handle:4> 0 <8.. bytes>".
+ * Link key / PIN bytes are never logged */
+#define BT_OUT		0x1E5924
+static f_desc_t bt_out_o;
+static u16 bt_no, bt_na;
+
+static void __attribute__((noinline)) bt_out_line(char t, u32 a, u32 b, const u8 *p, u32 n, u32 cut)
+{
+	u8 x[10];
+	u32 j;
+
+	for (j = 0; j < 10; j++)
+		x[j] = (j < n && j < cut) ? p[j] : 0;
+	bt_line(t, a, b, x);
+}
+
+PS2EMU_HOOKED_FUNCTION(u64, bt_out, (u64 type, u64 buf, u64 len))
+{
+	const u8 *p = (const u8 *)buf;
+	u32 n = (u32)len;
+
+	if (buf > 0xFFFF && (u32)type == 5 && n >= 3 && bt_no < 300)
+	{
+		u32 op = (u32)p[0] | (u32)p[1] << 8;
+		u32 cut = (op == 0x040B || op == 0x040D) ? 6 : 10;	/* key / PIN replies: the address only */
+
+		bt_no++;
+		bt_out_line('o', op, p[2], p + 3, n - 3, cut);
+#if defined(LR_BT_XR2)
+		/* XR2: the emulator's BCCMD SETREQ of varid 0x4846 (value 0, right after a pad slot) is the suspect that outlives the
+		 * PS2 session. Turned into a GETREQ of the same varid: the chip answers with the same GETRESP, nothing is changed */
+		if (op == 0xFC00 && n >= 12 && p[3] == 0xC2 && p[4] == 2 && p[5] == 0 && p[10] == 0x46 && p[11] == 0x48)
+		{
+			*(volatile u8 *)(p + 4) = 0;
+			lr_log("bt X 4846 set->get\n");
+		}
+#endif
+		if (op == 0xFC00 && n > 14)
+			bt_out_line('O', n << 16 | p[10] | (u32)p[11] << 8, 0, p + 14, n - 14, 10);	/* n << 16: never 0x18 (bt_line's key mask) */
+	}
+	else if (buf > 0xFFFF && (u32)type == 6 && n >= 9 && (p[8] & 0xF0) != 0xA0 && bt_na < 60)
+	{
+		bt_na++;
+		bt_out_line('a', n << 16 | p[0] | ((u32)p[1] & 15) << 8, 0, p + 8, n - 8, 10);
+	}
+	return ((bt_f3)(void *)&bt_out_o)(type, buf, len);
+}
+#endif
+
 /* one copy of the inline hook_function (five hooks inline cost ~1.5 KB of the 64 KB window) */
+#if defined(LR_BT_EXITFIX) && LR_BT >= 7 && !defined(PS2HWEMU)
+/* fix C (12-15; re_notes/gxemu_bt_exit_list_2026-12-15.md): at its exit the emulator hands its 16 controller addresses back
+ * and VSH saves each unknown one as a DS3 = a DS4 dead at the XMB. 0x8070C builds that list; the key-file addresses are
+ * taken out of it. Not in mode 3: that start block goes to the next PS2 start, which needs the DS4 listed */
+#define BT_EXL		0x8070C
+
+PS2EMU_HOOKED_FUNCTION(void, bt_exl, (void))
+{
+	u64 l = 0x6E6424, t, m;	/* the last of 16 x BD_ADDR_T from 0x6E63AC */
+	const u64 *q;
+	int i, k;
+
+	((bt_f1)(void *)&S.exl_o)(0);
+	/* the mode the one caller (0x4FA14) read before the waits and hands on to 0x584CC; chk_r30.py: this function never writes r30 */
+	__asm__ volatile("mr %0,30" : "=r"(m));
+	q = (const u64 *)S.key;
+	__asm__ volatile("" : "+r"(l));
+	if (m != 3)
+		for (i = 16; i; i--, l -= 8)
+			for (k = 0; k < 3 * BT_KEYS; k += 3)	/* an unused key is all zero: it matches an empty slot, no change */
+			{
+				t = *(volatile u64 *)l ^ q[k];
+				if ((((t << 48) | (t >> 16)) & ~0xFFULL) == 0)	/* all but byte 5 (padding) */
+					*(volatile u64 *)l = 0;
+			}
+}
+#endif
+
 static void __attribute__((noinline)) bt_hook(u64 a, void *f, f_desc_t *o)
 {
 	hook_function(a, f, o);
@@ -747,10 +930,13 @@ int lr_bt_install(void)
 	/* the functions hooked and their first four words (moved into the trampolines: none is PC-relative) */
 	static const u32 hk[][5] = {
 		{ BT_HCI_IN, 0xF821FF71, 0x7C0802A6, 0xFBE10088, 0xF80100A0 },
-		{ BT_HIDUP, 0xF821FF61, 0x7C0802A6, 0xFBA10088, 0xFBC10090 },
+#if defined(LR_BT_OUT) && !defined(PS2HWEMU) && !defined(BT_LEAN)
+		{ BT_OUT, 0xF821FF71, 0x7C0802A6, 0xFBE10088, 0xF80100A0 },
+#endif
+		{ BT_HIDUP, 0xF821FF61, 0x7C0802A6, 0xFBA10088, BT_HIDUP_W3 },
 #if LR_BT >= 2
 		{ BT_LKR, 0xF821FF81, 0x7C0802A6, 0xFBE10078, 0xF8010090 },
-		{ BT_PAD, 0x2B83000F, 0x7C0802A6, 0xF821FF71, 0xFBA10078 },	/* mflr r0: the trampoline sets ctr first */
+		{ BT_PAD, 0x2B83000F, 0x7C0802A6, BT_PAD_W2, BT_PAD_W3 },	/* mflr r0: the trampoline sets ctr first */
 #if LR_BT >= 4
 #if LR_BT < 7	/* BT8: no state-machine / disconnect log (room in the 64 KB window) */
 		{ BT_FSM, 0xF821FF71, 0x7C0802A6, 0xFB810070, 0xFBA10078 },
@@ -759,13 +945,23 @@ int lr_bt_install(void)
 #if LR_BT >= 7
 		{ BT_DATA, 0xF821FF81, 0x7C0802A6, 0xFBC10070, 0xFBE10078 },
 		{ BT_LINKUP, 0xF821FF71, 0x7C0802A6, 0xFB810070, 0xFBA10078 },
+#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+		{ BT_DMCC, 0xF821FF71, 0x7C0802A6, 0xFB810070, 0xFBA10078 },
+#endif
+#if defined(LR_BT_EXITFIX) && LR_BT >= 7 && !defined(PS2HWEMU)
+		{ BT_EXL, 0xE962A020, 0x7C0802A6, 0xF821FF61, 0xF80100B0 },
+#endif
 #endif
 #endif
 #else
 		{ BT_PUT, 0xF821FF61, 0x7C0802A6, 0xFB610078, 0xFB810080 },
 #endif
 	};
+#if BT_NSPIN
 	const u32 *site = bt_site, *land = bt_land, (*h)[5] = hk;
+#else
+	const u32 (*h)[5] = hk;
+#endif
 	int k, j = 0;
 
 #if defined(BT_LEAN)
@@ -802,8 +998,13 @@ int lr_bt_install(void)
 #endif
 
 	/* the emulator addresses through registers the compiler cannot fold against our own symbols (lr_usbcen.c LR_MV) */
+#if BT_NSPIN
 	__asm__ volatile("" : "+r"(site), "+r"(land), "+r"(h));
-	for (k = 0; k < 10; k++)
+#else
+	__asm__ volatile("" : "+r"(h));
+#endif
+#if BT_NSPIN
+	for (k = 0; k < BT_NSPIN; k++)
 	{
 		u32 lw = *(volatile const u32 *)(u64)land[k];
 
@@ -811,16 +1012,27 @@ int lr_bt_install(void)
 		    (lw != bt_lword[0] && lw != bt_lword[1] && lw != bt_lword[2]))
 			goto no;
 	}
+#endif
 	for (k = 0; k < (int)(sizeof(hk) / sizeof(hk[0])); k++)
 		for (j = 0; j < 4; j++)
 			if (((volatile const u32 *)(u64)h[k][0])[j] != h[k][1 + j])
 				goto no;
-	for (k = 0; k < 10; k++)
+#if BT_NSPIN
+	for (k = 0; k < BT_NSPIN; k++)
 	{
 		*(volatile u32 *)(u64)site[k] = 0x48000000 | (land[k] - site[k]);	/* b <exit> */
 		clear_icache((void *)(u64)site[k], 4);
 	}
+#endif
 	bt_hook(BT_HCI_IN, bt_hci, &bt_hci_o);
+#if defined(LR_BT_OUT) && !defined(PS2HWEMU) && !defined(BT_LEAN)
+	bt_hook(BT_OUT, bt_out, &bt_out_o);
+#if defined(LR_BT_XR2)
+	lr_log("bt: XR2 out-log in, 4846 set->get\n");
+#else
+	lr_log("bt: XR1 out-log in\n");
+#endif
+#endif
 	bt_hook(BT_HIDUP, bt_hid, &bt_hid_o);
 #if LR_BT >= 2
 #if !defined(BT_LEAN)
@@ -836,10 +1048,26 @@ int lr_bt_install(void)
 #if LR_BT >= 7
 	bt_hook(BT_LINKUP, bt_up, &S.up_o);
 	bt_hook(BT_DATA, bt_data, &S.dat_o);
+#if defined(LR_BT_UPFIX) && !defined(PS2HWEMU)
+	bt_hook(BT_DMCC, bt_cc, &bt_cc_o);
+#if defined(LR_BT_EXITFIX) && LR_BT >= 7
+	bt_hook(BT_EXL, bt_exl, &S.exl_o);
+#else
+	lr_log("bt: XR3s link-up fix in\n");
+#endif
+#endif
 #if LR_BT >= 11
 	lr_log("bt: BT12d in, %d keys\n", bt_nkey);
 #elif defined(BT_LEAN)
+#if defined(PS2HWEMU)
+	lr_log("bt: BT13a in, %d keys\n", bt_nkey);
+#elif defined(LR_BT_EXITFIX)
+	lr_log("bt: BT15b in, %d keys\n", bt_nkey);	/* link-up fix + exit fix */
+#else
 	lr_log("bt: BT13 in, %d keys\n", bt_nkey);
+#endif
+#elif LR_BT >= 10 && defined(PS2HWEMU)
+	lr_log("bt: BT11a in, %d keys\n", bt_nkey);
 #elif LR_BT >= 10
 	lr_log("bt: BT11 in, %d keys\n", bt_nkey);
 #elif LR_BT >= 9
