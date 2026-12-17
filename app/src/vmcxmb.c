@@ -14,6 +14,7 @@
 #include <string.h>
 #include <ppu-lv2.h>
 #include "vmc.h"
+#include "check.h"
 #include "webman.h"
 
 #define VMCREG_REQ	"/dev_hdd0/tmp/prism_vmcreg.txt"
@@ -29,13 +30,15 @@ static s64 vmcxmb_sc8(u64 a, u64 b, u64 c)
 	return_to_user_prog(s64);
 }
 
-/* file: the card's file name with its ending ("My card.VM2"). 0 = asked; the XMB shows it when it is next in front */
+/* file: the card's file name with its ending ("My card.VM2"). 1 = not 4.93, 0 = asked; the XMB shows it when it is next in front */
 int vmc_xmb_note(const char *file)
 {
 	static const char name[] = "vmcreg";
 	char url[200], resp[256];
 	FILE *f;
 
+	if (chk.fw_num != FW_VSH_MODULES)
+		return 1;	/* 12-17: not asked, nothing written or loaded */
 	if (!file || !*file || strchr(file, '/') || strchr(file, '\n') || strchr(file, '\r'))
 		return -1;
 	f = fopen(VMCREG_REQ, "ab");

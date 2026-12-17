@@ -21,6 +21,7 @@ int lr_fs_cat_where(u32 i, int *exfat, u32 *part);	/* lr_fs.c, LR_APP (v0.73) */
 #include "exfat_card.h"	/* v0.82: the card's exFAT PS3ISO folder */
 #include "opl.h"	/* 0.86: OPL for Prism's entries; its carrier is never listed */
 #include "usbps2.h"	/* 0.87: PS2 games on a USB drive: PS2ISO, DVD, CD; FAT32 and exFAT */
+#include "ps2parts.h"	/* 12-16: in parts on FAT32 */
 int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
 int lr_fs_list_opl(void);	/* lr_fs.c, LR_APP (0.87): CD / DVD / PS2PRISM / PS2ISO, whole .iso / .zso / .bin */
 
@@ -755,8 +756,17 @@ static int has_marker(const char *path)
 }
 
 /* v0.78 (Bananafuzzbuddy, 11-25: "I can't transfer anything to the usb sticks"): the same for <usb drive>/PS2ISO, where a
- * copy made by rip.c lands. Kept there, not played there (main.c start() says so): listed so that it can be
- * copied back or deleted. where = games.h's device number (2 the hard disk, 3..10 the USB drives). */
+ * copy made by rip.c lands. Listed so that it can be copied back or deleted on every console, and started on a console
+ * with Prism's PS2 netemu (ne_gate.c); a CECHA / B / C / E does not start it from there (main.c start() says so).
+ * 12-16: a game over 4 GiB is there in parts (X.iso.0, X.iso.1 ...): ONE game, X.iso, with the size of them all; a set that
+ * cannot be read as one disc is left out, as on a card. where = games.h's device number (2 the hard disk, 3..10 USB). */
+static int rd_ps2p(void *ctx, unsigned long long off, unsigned char *buf, unsigned len)
+{
+	u64 got = 0;
+
+	return ps2p_pread((ps2p_t *)ctx, off, buf, len, &got) || got != len ? -1 : 0;
+}
+
 static void scan_fs_ps2(const char *dir, int where)
 {
 	sysFSDirent e;
@@ -768,31 +778,33 @@ static void scan_fs_ps2(const char *dir, int where)
 	while (sysFsReaddir(fd, &e, &rd) == 0 && rd > 0 && n_games[P_PS2] < MAX_GAMES)
 	{
 		game_t *g = &games[P_PS2][n_games[P_PS2]];
-		img_t m;
-		sysFSStat st;
-		int cd = 0;
+		static ps2p_t m;
+		char nm[256];
+		u64 size;
+		int cd = 0, parts = 0, split = where >= 3 && ps2p_first(e.d_name, nm, sizeof nm);
 
-		if (e.d_name[0] == '.' || !(ends_ci(e.d_name, ".iso") || ends_ci(e.d_name, ".bin")))
+		if (!split)
+			snprintf(nm, sizeof nm, "%s", e.d_name);
+		if (nm[0] == '.' || !(ends_ci(nm, ".iso") || ends_ci(nm, ".bin")))
 			continue;
 		memset(g, 0, sizeof(*g));
-		snprintf(g->path, sizeof(g->path), "%s/%s", dir, e.d_name);
+		snprintf(g->path, sizeof(g->path), "%s/%s", dir, nm);
 		/* 0.86: OPL for Prism's carrier ("Prism OPL.iso") by name too, as well as by its marker: started as a plain PS2
 		 * game it runs OPL with no card (SHIPSET_086.md section 3). The PS2 list has an OPL entry per card instead */
-		if (opl_is_carrier(g->path) || sysFsStat(g->path, &st) != 0 || (st.st_mode & 0170000) == 0040000 || has_marker(g->path))
-			continue;
-		snprintf(g->name, sizeof(g->name), "%s", e.d_name);
-		g->size = st.st_size;
+		if (opl_is_carrier(g->path) || ps2p_stat(g->path, &size, &parts) != 0 || split != (parts > 0) || has_marker(g->path))
+			continue;	/* (split, but the whole file is there too: that one is the game, and it is in this listing) */
+		snprintf(g->name, sizeof(g->name), "%s", nm);
+		g->size = size;
 		g->where = (u8)where;
-		m.f = fopen(g->path, "rb");
-		if (m.f)
+		if (ps2p_open(&m, g->path) == 0)
 		{
 			int raw = 0;
 
-			if (disc_id(m.f, rd_stdio, g->id, &cd, &raw) == -1 || raw)
+			if (disc_id(&m, rd_ps2p, g->id, &cd, &raw) == -1 || raw)
 				g->kind = 2;
 			else
 				g->kind = (u8)cd;
-			fclose(m.f);
+			ps2p_close(&m);
 		}
 		n_games[P_PS2]++;
 	}

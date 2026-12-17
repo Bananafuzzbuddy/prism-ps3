@@ -8,4 +8,4 @@ gcc -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarati
   "$A/host/ne_own_record_test.c" "$A/src/ne_own.c" "$A/src/sk_crypto.c" "$NE/selfkit_cr/selfkit.c" \
   "$TP"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c \
   "$TP/BearSSL/build_host/libbearssl.a" -o $S/t || { echo BROKEN build; exit 3; }
-$S/t "$NE/../netemu_rel/out_ne56rel/ne56rel.nepatch"
+$S/t "$NE/../netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch"

@@ -14,13 +14,13 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
   slots, with search and an A to Z strip, and starts them.
 - Copies a PS1, PS2 or PS3 game disc you own to storage, named by the game's title. A PS1 disc
   becomes a `.bin` and `.cue`, a PS2 disc an `.iso`, a PS3 disc a folder.
-- Plays PS2 games straight from the SD card slot on the PS3 models that have one and run PS2
-  discs through the PS2 emulator (CECHC and CECHE), with nothing copied to the internal drive.
+- Plays PS2 games straight from the SD card slot on the early PS3 models that play PS2
+  discs (CECHA, CECHB, CECHC and CECHE; limited testing on CECHA / CECHB), with nothing copied to the internal drive.
   PS2 games over 4 GB can sit on a FAT32 card in parts.
 - Copies games between storage devices, one or several at a time (mark them with R2): the internal
   drive, USB drives, and from one card slot straight to another. It can delete the original once
-  the copy has been read back and found the same. USB drives hold PS2 games for keeping (they do
-  not start from there).
+  the copy has been read back and found the same. A PS2 game over 4 GB goes to a
+  FAT32 USB drive in parts and is shown as one game. PS2 games start from USB only with the PS2 netemu patch.
 - Deletes games, one or the marked ones, after two questions, also from a card's exFAT part.
 - Memory cards: views, copies and deletes saves, makes new PS2 and PS1 cards (a new PS2 card is
   byte for byte what the console itself makes) and renames cards.
@@ -51,11 +51,14 @@ Prism can install a patched version of your console's own PS2 emulator (netemu),
 - USB keyboards and mice, in PS2 games that support them
 - Using them through a USB hub
 - PS2 games from the internal drive or USB storage
+- The PS button on a DS4 and a DualSense, for the PS button menu
+- DS4 buttons in PS2 games that read button pressure, such as Metal Gear Solid 3
 
 **Limits:**
 - Evilnat 4.93 only (tested on PEX): Prism checks the netemu itself and changes nothing on any other. How to
   install, update and remove it: [INSTALL.md](INSTALL.md), "PS2 netemu".
-- PS2 online needs an ethernet cable. Wi-Fi doesn't work (yet).
+- PS2 online works over an ethernet cable or Wi-Fi. With a cable in, the cable is used. Wi-Fi was tested on one slim,
+  in two games. If you get DNAS error -611, try again or use a cable.
 - SOCOM intro and cutscene audio can lag when run from USB. A fix is being worked on.
 - With a USB keyboard plugged in, game audio can lag a bit more (seen in SOCOM II with a headset). Unplug the keyboard
   if the game doesn't need it.
@@ -71,7 +74,7 @@ On a CECHA, CECHB, CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games
 3. Open Prism, start the OPL entry in the PS2 list, pick the game, and press the DS4's PS button once the game is up.
 
 **Limits:**
-- CECHA / CECHB (new in 0.95.2): limited testing. On a tester's CECHA a DS4 connected on the second try and a DualSense worked, with an
+- CECHA / CECHB (new in 0.96): limited testing. On a tester's CECHA a DS4 connected on the second try and a DualSense worked, with an
   earlier test build. Please report how it goes.
 - Only for games started through Prism's OPL entry: not for games Prism starts directly.
   Other PS3 models: future implementation.
@@ -106,11 +109,15 @@ On a CECHA, CECHB, CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games
 Early. Prism has been made and tested on **two** consoles:
 - a CECHE01 (it plays PS2 discs) on Evilnat 4.93 with Cobra 8.5 and webMAN MOD 1.47;
 - a CECH-20xx slim (no PS2 hardware) on Evilnat 4.93 PEX, for the PS2 netemu patch: install and update, SOCOM II from
-  the internal drive with a USB headset, and Half-Life from a USB stick with a headset, keyboard and mouse on a hub.
+  the internal drive with a USB headset and online over Wi-Fi, and Half-Life from a USB stick with a headset, keyboard and mouse on a hub.
 
 Testers have also run it on a CECHA01 and a CECHC01 (see [THANKS.md](THANKS.md)). It does not refuse older custom firmware, but nobody has tried it there: on
-anything else you are the first, and it may not work. Read the terms, and "Older firmware" in
+anything else you are the first, and it may not work. If you use 0.95 or 0.95.1 on firmware other than 4.93, please
+update to 0.96: the release notes say why. Read the terms, and "Older firmware" in
 [INSTALL.md](INSTALL.md).
+
+What has been tried so far: [COMPATIBILITY.md](COMPATIBILITY.md). Tried a game or a feature yourself?
+**[Report a test](../../issues/new?template=test-report.yml)**, working or not.
 
 ## Download and install
 
@@ -148,7 +155,7 @@ on, Prism's Settings screen turns it off for you with one choice.
 | `out/` | the tested build of the helper that goes into the package |
 | `build.sh`, `port_tree.sh`, `apply_prism.py` | how the helper is built |
 | `opl/` | OPL for Prism (the M17 build 0.95 ships): the OPL fork's diff (`opl/opl_patch/opl_prism.diff`), the script that applies it (`apply_prism.py`) and the build |
-| `ne/` | the PS2 netemu patch: its source (`ne/src`), build (`ne/build_ne.sh`), the patch tools and the released `ne56rel.nepatch` (Prism's own bytes only: no Sony code) |
+| `ne/` | the PS2 netemu patch: its source (`ne/src`), build (`ne/build_ne.sh`), the patch tools and the released `ne64dns.nepatch` (Prism's own bytes only: no Sony code) |
 | `ne/cleanroom/` | the specs the clean-room network code was written from, and where every part came from |
 | `selfkit/` | the clean-room library Prism uses to rebuild the console's netemu file (`app/build_app.sh` expects it at `netemu/selfkit_cr`) |
 | `vshplug/` | the XMB plugins: Prism face at start-up (`build_mod39.sh`), the memory card plugin (`src/vmcreg.c`) and the two Bluetooth DS4 repair plugins (`src/btfix.c`, `src/ctlfix.c`; `build_plugins.sh`) |
@@ -161,8 +168,9 @@ byte for byte (checked 2026-12-16). The CECHA / CECHB has two: `out/lr_opl_5hf_h
 and the one for Bluetooth, `out/lr_opl_bt13a_rc2_hw.bin`, adds `LR_BT=10 LR_BT_LEAN=1 LR_BT_UPFIX=1 LR_BT_EXITFIX=1` (both checked 2026-12-16).
 
 The netemu patch rebuilds byte for byte from `ne/` with ps3dev's ppu-gcc and your own console's stock
-`ps2_netemu.elf` (4.93, sha1 e92af025…): `bash ne/build_ne.sh ne/out`, then `ne/tools/ne_patch.py` and
-`ne/tools/mk_nepatch.py` (see their notes). Prism never ships Sony's file: the console's own copy is patched on the
+`ps2_netemu.elf` (4.93, sha1 e92af025…): `bash ne/build_ne.sh ne/out`, then `ne/tools/ne_patch.py pack`,
+`ne/tools/ne_patch.py build` and `ne/tools/mk_nepatch.py <stock.elf> ne/out/ps2_netemu_ne.elf ne64dns.nepatch --copy 2c61b8:88a1b0:20`.
+`ne/src/ne_jup.c` leaves 32 bytes of Sony's Wi-Fi data out: they are taken from your own file, and on the console from its own netemu. Prism never ships Sony's file: the console's own copy is patched on the
 console.
 
 Tiny Tees, the PS2 mini golf game Prism carries (`app/setup/tinytees.iso`, version 0.13), is by the

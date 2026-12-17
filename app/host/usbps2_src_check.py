@@ -95,7 +95,7 @@ check("manage.c exfat_delete: deletes nm (the full name), never parts for a USB 
       has(ed, r"r = exw_delete\(&dv, subs\[d\], nm, why, sizeof why\);") and has(ed, r"if \(!usb && r == -1 && !strcmp\(why, \"no file with that name is there\"\)\)"))
 gf = body(m, "int game_files(int plat, const game_t *g, char (*out)[256], int max)")
 check("manage.c game_files: no file list for any exFAT game (GameOS cannot open them; del_list would be empty)",
-      has(gf, r"^\{\s*char why\[160\];\s*int i;\s*if \(g->exfat\)\s*return 0;"))
+      has(gf, r"^\{\s*char why\[160\];\s*int i, k = 0;\s*if \(g->exfat\)\s*return 0;"))
 
 r = rd("rip.c")
 check("rip.c usb_raw_ps2: exfat and where 3..10", has(body(r, "static int usb_raw_ps2(const game_t *g)"), r"return g->exfat && g->where >= 3 && g->where <= 10;"))

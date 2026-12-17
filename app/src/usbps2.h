@@ -4,7 +4,7 @@
  * its games in DVD and CD, and is often exFAT, which GameOS does not mount. Now all three folders, on both:
  *   FAT32  through GameOS (games.c scan_fs_ps2), as before for PS2ISO;
  *   exFAT  through Prism's own readers (games.c scan_ps3_cards: exfat_w.c lists, lr_fs.c reads).
- * Kept there, not played there (main.c start); copied to the hard disk (rip.c, read back against the drive) or
+ * Played from there only under Prism's PS2 netemu (ne_gate.c); copied to the hard disk (rip.c, read back against the drive) or
  * deleted (manage.c). Plain C with no console calls: host/usbps2_test.c runs this file on the PC. */
 #ifndef PRISM_APP_USBPS2_H
 #define PRISM_APP_USBPS2_H

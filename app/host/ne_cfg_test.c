@@ -32,19 +32,19 @@ int main(void)
 
 	text("usb, online", (ne_launch_t){ 1, "/PS2ISO/MGS3D2.ISO", NE_CARRIER, "SLUS_212.43", 1 }, 1,
 		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLUS_212.43\n"
-		"smap=1\ndma=1\n");
+		"smap=1\ndma=1\nwifi=auto\n");
 	text("usb, online off", (ne_launch_t){ 1, "/DVD/Game.iso", NE_CARRIER, "SLES-50000", 0 }, 1,
 		"mode=iso\niso=/DVD/Game.iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLES-50000\n");
 	text("hdd, online", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 1 }, 1,
-		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\n");
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\n");
 	text("hdd, online off (0.94): mode=net, no adapter, for the USB port", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 0 }, 1,
 		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\n");
 	text("hdd, online off, no serial", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", NULL, 0 }, 1,
 		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\n");
 	text("usb, no serial (NULL): no id line", (ne_launch_t){ 1, "/CD/x.bin", NE_CARRIER, NULL, 1 }, 1,
-		"mode=iso\niso=/CD/x.bin\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nsmap=1\ndma=1\n");
+		"mode=iso\niso=/CD/x.bin\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nsmap=1\ndma=1\nwifi=auto\n");
 	text("hdd, serial \"\": no id line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "", 1 }, 1,
-		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\n");
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\nwifi=auto\n");
 
 	/* the module keeps 255 bytes of a path and DROPS a longer one (ne17 matched every title then): refused here */
 	memset(long255, 'L', sizeof long255);
@@ -66,9 +66,9 @@ int main(void)
 	text("a line break in a path is refused (-3)", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a\nmode=iso.iso", NULL, 1 }, -3, "");
 	text("a line break in the stick path is refused (-3)", (ne_launch_t){ 1, "/PS2ISO/a\r.iso", NE_CARRIER, NULL, 1 }, -3, "");
 	text("a serial with a space is left out (the game still starts)", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS 212", 1 }, 1,
-		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\n");
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\nwifi=auto\n");
 	text("a 16-byte serial is left out", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.4300000", 1 }, 1,
-		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\n");
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\nwifi=auto\n");
 	text("a usb game without its stick path is refused (-3)", (ne_launch_t){ 1, NULL, NE_CARRIER, NULL, 1 }, -3, "");
 	text("a stick path without its leading / is refused (-3)", (ne_launch_t){ 1, "PS2ISO/a.iso", NE_CARRIER, NULL, 1 }, -3, "");
 	text("no mounted path is refused (-3)", (ne_launch_t){ 0, NULL, NULL, NULL, 1 }, -3, "");

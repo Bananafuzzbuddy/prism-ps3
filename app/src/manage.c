@@ -25,6 +25,7 @@
 #include "exfat_card.h"
 #include "version.h"
 #include "usbps2.h"	/* 0.87: PS2 games on a USB drive (DVD, CD; exFAT) */
+#include "ps2parts.h"	/* 12-16 */
 
 extern u32 exc_writes, exc_errs;	/* exfat_card.c */
 
@@ -37,6 +38,7 @@ int app_events(void);	/* main.c: the system's events; 1 = asked to quit */
 static char del_list[MAX_DEL][256];
 static int n_del, del_dirs;
 static u64 del_bytes;
+static int del_split;	/* 12-16: the list begins with this many parts of one PS2 game on a USB drive */
 static int del_exfat;	/* v0.73: the game is one file on a card's exFAT part: deleted by Prism's own exFAT writer */
 
 /* ---- webMAN: is a game mounted over the drive? ---- */
@@ -273,7 +275,7 @@ static int plan(int plat, const game_t *g, char *why, int n)
 
 	n_del = del_dirs = 0;
 	del_bytes = 0;
-	del_exfat = 0;
+	del_exfat = del_split = 0;
 	if (g->kind == 4 || g->kind == 5)
 	{
 		snprintf(why, n, "That is the disc (or its shortcut): nothing on a storage device to delete");
@@ -337,7 +339,18 @@ static int plan(int plat, const game_t *g, char *why, int n)
 			del_bytes = g->size;
 			return 0;
 		}
-		add_file(g->path);
+		if (exists(g->path))
+			add_file(g->path);
+		else
+		{
+			/* 12-16: in parts. Every one that is there, gaps or not, the last first: .0 (the one that lists it) goes last */
+			for (i = 63; i >= 0; i--)
+			{
+				snprintf(p, sizeof p, "%s.%d", g->path, i);
+				add_file(p);
+			}
+			del_split = n_del;
+		}
 		snprintf(p, sizeof p, "%s.CONFIG", g->path);
 		add_file(p);
 		for (i = 0; i < 4; i++)
@@ -673,9 +686,13 @@ int game_delete(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int
 			if (sysFsUnlink(del_list[i]) == 0)
 				deleted_one(del_list[i]);
 			else
+			{
 				failed++;
-			if (stop_asked())
-				stopped = 1;
+				if (i < del_split)
+					break;	/* .0 stays, so the game stays in the list and can be deleted again */
+			}
+			if (stop_asked() && i + 1 >= del_split)
+				stopped = 1;	/* never between a game's parts */
 		}
 	if (stopped)
 		snprintf(msg, n, "Stopped after %d of %d files: the rest of %s is still there.", gone, n_del, g->shown);
@@ -1157,14 +1174,16 @@ void scan_disc_and_shortcuts(void)
 int game_files(int plat, const game_t *g, char (*out)[256], int max)
 {
 	char why[160];
-	int i;
+	int i, k = 0;
 
 	if (g->exfat)
 		return 0;	/* v0.82: a game on an exFAT volume is not copied from there yet; 0.87: a PS2 game there is, by
 			 * rip.c's card copy (copy_card_ps2), never by its files: GameOS cannot open them */
 	if (plan(plat, g, why, sizeof why) || (plat == P_PS3 && g->kind == 3))
 		return 0;	/* PS1, PSP and PS3 .iso games: their files */
-	for (i = 0; i < n_del && i < max; i++)
-		snprintf(out[i], 256, "%s", del_list[i]);
-	return i;
+	if (del_split)
+		snprintf(out[k++], 256, "%s", g->path);	/* 12-16: the parts are one item, by the whole's name (ps2parts.h) */
+	for (i = del_split; i < n_del && k < max; i++)
+		snprintf(out[k++], 256, "%s", del_list[i]);
+	return k;
 }

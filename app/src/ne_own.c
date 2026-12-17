@@ -10,12 +10,42 @@
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
-int ne_own_patch_check(const uint8_t *p, size_t pn, uint8_t base[20], uint8_t target[20], uint32_t *size)
+/* "NEPATCH2" = NEPATCH1 + a copy table after the records: u32 n, n x (u32 to, u32 from, u32 len). Bytes of Sony's that
+ * Prism needs a second time (the Wi-Fi chip's 32) are not in the patch: it only says where the console's own netemu has them. */
+#define PATCH2_MAGIC	"NEPATCH2"
+#define COPY_N_MAX	16
+#define COPY_LEN_MAX	4096
+
+static int overlap(uint32_t a, uint32_t an, uint32_t b, uint32_t bn) { return a < b + bn && b < a + an; }
+
+/* 1 = a record or a copy writes into [off, off + len): what is copied must be the console's own bytes. ct = the copy table */
+static int written(const uint8_t *p, size_t ct, uint32_t off, uint32_t len)
 {
-	uint32_t count, i, off, len, esz;
+	uint32_t count = be32(p + 52), n = be32(p + ct), i, l;
 	size_t at = 56;
 
-	if (pn < 56 || memcmp(p, NE_OWN_PATCH_MAGIC, 8))
+	for (i = 0; i < count; i++, at += 6 + l)
+	{
+		l = (uint32_t)p[at + 4] << 8 | p[at + 5];
+		if (overlap(off, len, be32(p + at), l))
+			return 1;
+	}
+	for (i = 0; i < n; i++)
+		if (overlap(off, len, be32(p + ct + 4 + 12 * i), be32(p + ct + 12 + 12 * i)))
+			return 1;
+	return 0;
+}
+
+int ne_own_patch_check(const uint8_t *p, size_t pn, uint8_t base[20], uint8_t target[20], uint32_t *size)
+{
+	uint32_t count, i, off, len, esz, to, n;
+	size_t at = 56, ct;
+	int v2;
+
+	if (pn < 56)
+		return -1;
+	v2 = !memcmp(p, PATCH2_MAGIC, 8);
+	if (!v2 && memcmp(p, NE_OWN_PATCH_MAGIC, 8))
 		return -1;
 	esz = be32(p + 48);
 	count = be32(p + 52);
@@ -28,6 +58,27 @@ int ne_own_patch_check(const uint8_t *p, size_t pn, uint8_t base[20], uint8_t ta
 		if (len == 0 || at + 6 + len > pn || off > esz || len > esz - off)
 			return -1;
 		at += 6 + len;
+	}
+	if (v2)
+	{
+		ct = at;
+		if (pn - ct < 4)
+			return -1;
+		n = be32(p + ct);
+		if (n == 0 || n > COPY_N_MAX || pn - ct != 4 + 12 * (size_t)n)
+			return -1;
+		for (i = 0; i < n; i++)		/* all bounds first: written() reads the whole table */
+		{
+			to = be32(p + ct + 4 + 12 * i);
+			off = be32(p + ct + 8 + 12 * i);
+			len = be32(p + ct + 12 + 12 * i);
+			if (len == 0 || len > COPY_LEN_MAX || to > esz || len > esz - to || off > esz || len > esz - off)
+				return -1;
+		}
+		for (i = 0; i < n; i++)
+			if (written(p, ct, be32(p + ct + 8 + 12 * i), be32(p + ct + 12 + 12 * i)))
+				return -1;
+		at = pn;
 	}
 	if (at != pn)
 		return -1;
@@ -51,6 +102,12 @@ static void apply(uint8_t *elf, const uint8_t *p)
 		len = (uint32_t)p[at + 4] << 8 | p[at + 5];
 		memcpy(elf + off, p + at + 6, len);
 		at += 6 + len;
+	}
+	if (!memcmp(p, PATCH2_MAGIC, 8))	/* the check saw to it that nothing above wrote where these are read */
+	{
+		count = be32(p + at);
+		for (i = 0; i < count; i++)
+			memcpy(elf + be32(p + at + 4 + 12 * i), elf + be32(p + at + 8 + 12 * i), be32(p + at + 12 + 12 * i));
 	}
 }
 

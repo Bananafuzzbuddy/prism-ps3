@@ -26,6 +26,8 @@
 #include "ne_usbh.h"
 #include "ne_dev9.h"		/* NE_USBH_BASE */
 #include "ne_usb.h"		/* the Pico: ne_pico_enable */
+#include "ne_net.h"		/* the LAN port status */
+#include "ne_wl.h"
 
 #define PICO_SAMPLES	256
 
@@ -45,6 +47,7 @@ typedef struct
 	ne_hub hub;						/* ne38: the guest's hub on port 1 (hub=on): headset + mouse */
 	ne_hid hid __attribute__((aligned(64)));		/* NE's claim of the real keyboard / mouse (ne_usbd.c) */
 	ne_tb tb __attribute__((aligned(64)));			/* ne23: NE's claim of a real UAC1 headset (ne_tb.c) */
+	ne_jup jup __attribute__((aligned(64)));		/* the slim's Wi-Fi chip (ne_jup.c) */
 } usbh_state;
 typedef char usbh_state_fits[(sizeof(usbh_state) <= NE_USBH_END - NE_USBH_BASE) ? 1 : -1];
 #define U	(*(usbh_state *)NE_USBH_BASE)
@@ -58,6 +61,8 @@ static int hub_cfg = -1;		/* ne38: hub=on / off; -1 = not given: on when hs, kb 
 static int hub_on;			/* ne38: port 1 holds the guest's hub; headset on its port 1, mouse on its port 2 */
 static int hub_hs, hub_ms;		/* ne38: what is plugged into the hub now */
 #define UHD __attribute__((section(".data")))	/* ne44: .bss is full, .data has room (as ne_pm.c PMD) */
+static int jup_on UHD;			/* 0, or NE_WL_*: the slim's Wi-Fi chip is used (ne_jup.c, ne_wl.c) */
+static int wifi_cfg UHD;		/* wifi=auto (1): Wi-Fi when no LAN cable is in; wifi=on (2): always; off / no key: LAN only */
 static u64 kb_log_us UHD;			/* ne21b: the next HDD log line of the keyboard's state */
 static volatile int kb_pending;		/* 1: the real keyboard is reading; the pass attaches the guest's (then 2) */
 static int ms_on;			/* ne22: ms=on: a real USB mouse -> the guest's USB mouse (port 1; not with a headset) */
@@ -110,6 +115,16 @@ int ne_usbh_cfg(const char *k, const char *v)
 		ms_on = !strcmp(v, "on") || !strcmp(v, "1");
 		return 1;
 	}
+	if (!strcmp(k, "jup"))
+	{
+		jup_on = !strcmp(v, "9") ? 9 : !strcmp(v, "10") ? 10 : !strcmp(v, "11") ? 11 : 0;	/* bench: NE_WL_SCAN, _JOIN, _DATA */
+		return 1;
+	}
+	if (!strcmp(k, "wifi"))
+	{
+		wifi_cfg = !strcmp(v, "auto") ? 1 : !strcmp(v, "on") || !strcmp(v, "1") ? 2 : 0;
+		return 1;
+	}
 	if (!strcmp(k, "hub"))
 	{
 		hub_cfg = !strcmp(v, "on") || !strcmp(v, "1");
@@ -153,10 +168,36 @@ void ne_usbh_off(void)
 	hs_usb = 0;
 	kb_on = 0;
 	ms_on = 0;
+	jup_on = 0;
+	wifi_cfg = 0;
+}
+
+int ne_usbh_jup(void)
+{
+	return jup_on;
+}
+
+/* After net init, before the USB start: LAN or Wi-Fi for the PS2's network adapter. lv1's port status is 0 with no cable
+ * in (our slim: 0 out, 0x43 in). Without a usable network name nothing is asked of the chip. */
+static void wifi_pick(void)
+{
+	if (jup_on >= NE_WL_SCAN)
+		ne_wl_cred_read();		/* the bench modes */
+	if (jup_on || !wifi_cfg)
+		return;
+	if (wifi_cfg == 1 && ne_net.port_status)
+	{
+		lr_log("wl: a LAN cable is in: the PS2 network adapter stays on LAN\n");
+		return;
+	}
+	ne_wl_cred_read();
+	if (ne_wl_cred_ok())
+		jup_on = NE_WL_DATA;
 }
 
 int ne_usbh_on(void)
 {
+	wifi_pick();
 	if (!usb_set)
 	{
 		/* ne30 (Bananafuzzbuddy 12-10): no hs / kb / ms in the cfg: watch for all of them; each appears to the game when it is
@@ -167,7 +208,7 @@ int ne_usbh_on(void)
 		kb_on = 1;
 		ms_on = 1;
 	}
-	return mode != 0 || kb_on || ms_on;
+	return mode != 0 || kb_on || ms_on || jup_on;
 }
 
 /* ------------------------------------------------------------------ the controller's host side */
@@ -306,7 +347,7 @@ static void tb_sink(int status, const int16_t *mono, int n)
 
 int ne_usbh_wants_usb(void)
 {
-	return mode == NE_MIC_PICO || kb_on || ms_on;
+	return mode == NE_MIC_PICO || kb_on || ms_on || jup_on;
 }
 
 /* 12-08 / ne22: the real keyboard and mouse (usbd's delivery thread): no lr_log, no waits */
@@ -350,7 +391,7 @@ int ne_usbh_install(void)
 {
 	int r;
 
-	if (!mode && !kb_on && !ms_on)
+	if (!mode && !kb_on && !ms_on && !jup_on)
 		return 1;
 	if (installed)
 		return 0;
@@ -412,6 +453,13 @@ int ne_usbh_install(void)
 		U.hid.on_ids = hid_ids;
 		ne_hid_enable(&U.hid, kb_on, ms_on);	/* NE's LDD claims a boot keyboard / mouse nobody else took */
 	}
+	if (jup_on)
+	{
+		memset(&U.jup, 0, sizeof(U.jup));
+		U.jup.mode = jup_on;
+		ne_jup_enable(&U.jup);	/* ne51: NE's "prismwl" LDD takes the Jupiter's WLAN control interface */
+		lr_log("usb: jup=%d: the Wi-Fi chip is started (9 scan, 10 + join, 11 + the PS2's traffic)\n", jup_on);
+	}
 	lr_log("usb: %s\n", usb_set == 2 ? "no hs/kb/ms in the cfg: all on, each device appears when plugged in"
 		: "hs/kb/ms from the cfg");
 	lr_log("usb: hs=%s kb=%s ms=%s installed: PS2 USB port 0x%x..0x%x is NE's%s%s%s, %u bytes of state\n",
@@ -432,14 +480,21 @@ void ne_usbh_pass(u64 lr)
 	if (!installed || (lr != NE_USBH_SITE_A && lr != NE_USBH_SITE_B))
 		return;
 	now = lr_tb() * 10 / 798;		/* timebase 79.8 MHz -> us */
+	if (jup_on && !pause_open)
+		ne_jup_poll();			/* ne51: timeouts + the "jup:" lines, from this thread, outside the IOP pause */
 	/* 12-08 ne21b: kb=on writes its state to the HDD log every 5 s (the 12-08 console runs got no UDP at all), from
 	 * this thread (netemu's USB thread, about to sleep), never inside the IOP pause or the lock */
-	if ((kb_on || ms_on || hs_usb) && !pause_open && (now >= kb_log_us || (now >= last_line + 1000000 &&
+	if ((kb_on || ms_on || hs_usb || jup_on) && !pause_open && (now >= kb_log_us || (now >= last_line + 1000000 &&
 	    (ne_usb_nprobes() != seen_probes || U.tb.attaches != seen_attaches || plugs != seen_plugs ||
 	     (u32)ne_tb_ready() != seen_ready)) || (log_held && ne_pm_labels != menu_seen && now >= fl_us + 5000000)))
 	{
 		static int probes_logged;
 		int menu = ne_pm_labels != menu_seen;	/* ne44: the PS menu was drawn since the last line */
+		/* a game over Wi-Fi: these lines every 8th time (4 min) and on a change, or they fill the 32 KB log in 20 min */
+		static u32 wl_lines;
+		int brief = ne_wl_up() && !menu && ne_usb_nprobes() == seen_probes && U.tb.attaches == seen_attaches &&
+			    plugs == seen_plugs && (u32)ne_tb_ready() == seen_ready && (wl_lines++ & 7);
+#define LOGB(...)	do { if (!brief) lr_log(__VA_ARGS__); } while (0)
 
 		last_line = now;
 
@@ -462,18 +517,18 @@ void ne_usbh_pass(u64 lr)
 			int lv[NE_PM_N];
 
 			ne_pm_levels(lv);
-			lr_log("ps menu: mic %d chat %d game %d | keys %u labels %u | calls %u saves %u l %lx vt %lx press %x rep %x or %x\n",
+			LOGB("ps menu: mic %d chat %d game %d | keys %u labels %u | calls %u saves %u l %lx vt %lx press %x rep %x or %x\n",
 			       lv[0], lv[1], lv[2], ne_pm_keys, ne_pm_labels, ne_pm_calls, ne_pm_saves, (unsigned long)ne_pm_last_l,
 			       (unsigned long)ne_pm_last_vt, ne_pm_last_press, ne_pm_last_rep, ne_pm_or_press);
 		}
-		lr_log("usb ports: +%u ms | port1 %s port2 %s | plugs %u | hs ready %u attaches %u takeovers %u | kb %d ms %d\n",
+		LOGB("usb ports: +%u ms | port1 %s port2 %s | plugs %u | hs ready %u attaches %u takeovers %u | kb %d ms %d\n",
 		       (u32)((now - log_t0) / 1000), p0 == 1 ? "headset" : p0 == 2 ? "mouse" : p0 == 3 ? "headset(tone/pico)" :
 		       p0 == 4 ? (hub_hs && hub_ms ? "hub(headset+mouse)" : hub_hs ? "hub(headset)" : hub_ms ? "hub(mouse)" : "hub") : "free",
 		       kb_att ? "keyboard" : "free", plugs, seen_ready, U.tb.attaches, U.tb.takeovers, kb_pending, ms_pending);
 		ne_usbh.kb_errs = U.hid.r[NE_HID_KB].errs;
 		ne_usbh.kb_last = U.hid.r[NE_HID_KB].last;
 		if (kb_on && (kb_pending || now - log_t0 < 1000))
-			lr_log("usb kb: state %x attached %d vidpid %08x xfers %u errs %u last %x | guest ctl %u/%u cfg %u "
+			LOGB("usb kb: state %x attached %d vidpid %08x xfers %u errs %u last %x | guest ctl %u/%u cfg %u "
 			       "proto %u leds %x sent %x/%u chain %x/%x | q %u served %u nak %u odd %u full %u | frames %u "
 			       "pause_to %u irq %u\n",
 			       ne_hid_state(NE_HID_KB), kb_pending, ne_usbh.kb_vidpid, ne_usbh.kb_xfers, ne_usbh.kb_errs,
@@ -481,7 +536,7 @@ void ne_usbh_pass(u64 lr)
 			       U.hid.leds_reports, U.hid.c[0].fail, U.hid.c[1].fail, U.kb.pushed, U.kb.served, U.kb.naks,
 			       U.kb.odd, U.kb.dropped_full, ne_usbh.frames, ne_usbh.pause_to, ne_usbh.irqs);
 		if (ms_on && (ms_pending || now - log_t0 < 1000))
-			lr_log("usb ms: state %x attached %d vidpid %08x xfers %u errs %u last %x len %u | guest ctl %u/%u "
+			LOGB("usb ms: state %x attached %d vidpid %08x xfers %u errs %u last %x len %u | guest ctl %u/%u "
 			       "cfg %u proto %u | pushed %u clicks %u served %u nak %u odd %u full %u last %02x %02x %02x %02x\n",
 			       ne_hid_state(NE_HID_MS), ms_pending, ne_usbh.ms_vidpid, ne_usbh.ms_xfers,
 			       U.hid.r[NE_HID_MS].errs, U.hid.r[NE_HID_MS].last, U.hid.r[NE_HID_MS].len, U.ms.ctl,
@@ -489,7 +544,7 @@ void ne_usbh_pass(u64 lr)
 			       U.ms.odd, U.ms.dropped_full, U.hid.r[NE_HID_MS].buf[0][0], U.hid.r[NE_HID_MS].buf[0][1],
 			       U.hid.r[NE_HID_MS].buf[0][2], U.hid.r[NE_HID_MS].buf[0][3]);
 		if (hs_usb && U.tb.attaches)
-			lr_log("usb hs: state %x vidpid %04x%04x attaches %u mic itf %u alt %u ep %02x mps %u ch %u fu %u "
+			LOGB("usb hs: state %x vidpid %04x%04x attaches %u mic itf %u alt %u ep %02x mps %u ch %u fu %u "
 			       "| xfers %u pkts %u bad %u bytes %u samples %u errs %u last %x fail %x | ring under %u over %u "
 			       "pitch %u rate %u | xldd reg %x probes %u accepts %u extra %u retry %u\n",
 			       ne_tb_state(), U.tb.vid, U.tb.pid, U.tb.attaches, U.tb.u.mic.itf, U.tb.u.mic.alt, U.tb.u.mic.ep,
@@ -497,7 +552,7 @@ void ne_usbh_pass(u64 lr)
 			       U.tb.samples, U.tb.errs, U.tb.last, U.tb.fail, U.mic.under, U.mic.over, U.mic.pitch_hz, U.mic.rate,
 			       U.tb.xreg, U.tb.xprobes, U.tb.xaccepts, U.tb.extra, U.tb.retry);
 		if (hs_usb && U.tb.attaches)
-			lr_log("usb spk: ok %d itf %u alt %u ep %02x "
+			LOGB("usb spk: ok %d itf %u alt %u ep %02x "
 			       "mps %u ch %u fc %u/%u xfers %u errs %u last %x fail %x under %u over %u pushed %u | guest spk "
 			       "alt %u rate %u iso %u bytes %u \n",
 			       U.tb.spk_ok, U.tb.u.spk.itf,
@@ -505,14 +560,14 @@ void ne_usbh_pass(u64 lr)
 			       U.tb.u.spk.one_rate, U.tb.sxfers, U.tb.serrs, U.tb.slast, U.tb.sfail, U.tb.sunder, U.tb.sover,
 			       U.tb.spushed, U.hs.hd.spk_alt, U.hs.hd.spk_rate, U.hs.iso_out, U.hs.out_bytes);
 		if (hs_usb && U.tb.attaches)
-			lr_log("usb ga: want %d state %d structs %u resync %u under %u fill %u adj %d tear %u | spk cc %u last %x "
+			LOGB("usb ga: want %d state %d structs %u resync %u under %u fill %u adj %d tear %u | spk cc %u last %x "
 			       "late %u gapmax %u | drops %u passpolls %u passgap %u | pcm %u ls %u cmp %u/%u off %u\n",
 			       U.tb.ga_want, U.tb.ga_state, U.tb.ga_structs, U.tb.ga_resync, U.tb.ga_under, U.tb.gw - U.tb.gr,
 			       U.tb.ga_adj, U.tb.ga_tear, U.tb.scc_bad, U.tb.scc_last, U.tb.cb_late, U.tb.cb_gap_max,
 			       U.tb.ga_drops, U.tb.ga_passpolls, ne_usbh.pass_gap_max_us, U.tb.ga_pcm, U.tb.ga_lsr,
 			       U.tb.ga_cmp_ok, U.tb.ga_cmp_bad, U.tb.ga_pcm_off);
 		if (hs_usb && U.tb.attaches)
-			lr_log("usb ga why: t0 %u t1 %u no-hw80 %u lost %u | hw idx %u | touch %u t1 %u re %u\n", U.tb.ga_why_t0,
+			LOGB("usb ga why: t0 %u t1 %u no-hw80 %u lost %u | hw idx %u | touch %u t1 %u re %u\n", U.tb.ga_why_t0,
 			       U.tb.ga_why_t1, U.tb.ga_why_nf, U.tb.ga_why_lost, U.tb.ga_hw_idx, U.tb.ga_touch_ok,
 			       U.tb.ga_touch_t1, U.tb.ga_retouch);
 		if (U.tb.ga_slb_got == 1)
@@ -533,11 +588,14 @@ void ne_usbh_pass(u64 lr)
 		if (hs_usb && U.tb.ga_touch_cfg && !U.tb.ga_touch_ok && U.tb.ga_state == 1 && !U.tb.ga_hw_idx)
 			ne_tb_ga_touch_first();
 		if (hs_usb && U.tb.attaches)
-			lr_log("usb clk: src edge %u in %u max %u | out %u | log writes %u last %u max %u us held %d menu %d\n",
+			LOGB("usb clk: src edge %u in %u max %u | out %u | log writes %u last %u max %u us held %d menu %d\n",
 			       U.tb.clk_edge, U.tb.clk_in, U.tb.clk_max, U.tb.clk_out, fl_n, fl_last, fl_max, log_held, menu);
-		lr_log("usb pause: n %u frames %u timeouts %u | us total %u max %u | idle %u | guest td ctl %u int %u iso %u\n", pz_n,
+		if (jup_on)
+			LOGB("usb jup: state %x attaches %u xldd reg %x probes %u accepts %u\n", ne_jup_state(), U.jup.attaches,
+			       U.jup.xreg, U.jup.xprobes, U.jup.xaccepts);
+		LOGB("usb pause: n %u frames %u timeouts %u | us total %u max %u | idle %u | guest td ctl %u int %u iso %u\n", pz_n,
 		       ne_usbh.frames, ne_usbh.pause_to, pz_us, pz_max, U.o.idle_ms, U.o.st.ctl_td, U.o.st.int_td, U.o.st.iso_td);
-		lr_log("usb pause why: wait us %u | batch %u write %u list %u sf %u done %u work %u | naks %u irq %u\n", pz_wait,
+		LOGB("usb pause why: wait us %u | batch %u write %u list %u sf %u done %u work %u | naks %u irq %u\n", pz_wait,
 		       pz_why[1], pz_why[2], pz_why[3], pz_why[4], pz_why[5], pz_why[6], U.o.st.naks, ne_usbh.irqs);
 		menu_seen = ne_pm_labels;
 		log_held = hs_usb && !log_always && ne_tb_ready();

@@ -21,4 +21,8 @@ int ne_route(int family, int installed, int kind, int where, const char **why);
 enum { NE_ROW_NONE = 0, NE_ROW_ABSENT = 1, NE_ROW_INSTALL = 2, NE_ROW_UPDATE = 3, NE_ROW_REMOVE = 4 };
 int ne_row(int cobra, int ne, int ship);
 
+/* 12-16 (Bananafuzzbuddy: "make sure that text is fixed for netemu console play"): what a PS2 game copied to a USB drive can do there,
+ * for the copy screen's device line. nonbc: chk.nonbc; installed: chk.ne == NE_INSTALLED. "" = it plays from there */
+const char *usb_ps2_note(int nonbc, int installed);
+
 #endif

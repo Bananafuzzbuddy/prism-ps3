@@ -328,7 +328,7 @@ static int ne_shots(void)
 	chk.wm_autoplay = 0;
 	ui_prepare();
 	printf("font_h small %d body %d; small text width of a 2-line detail %d\n", font_h(F_SMALL), font_h(F_BODY),
-		text_w(F_SMALL, "Hard disk and USB games start under netemu. Online on (LAN cable).", 0));
+		text_w(F_SMALL, "Hard disk and USB games start under netemu. Online on (LAN, Wi-Fi).", 0));
 	for (s = 0; s < 3; s++)
 	{
 		chk.ne = st[s];

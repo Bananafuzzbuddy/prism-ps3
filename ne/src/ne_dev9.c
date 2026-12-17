@@ -35,6 +35,7 @@
 #include "ne_libc.h"
 #include "ne_smap.h"
 #include "ne_net.h"
+#include "ne_wl.h"
 #include "ne_dev9.h"
 #include "ne_stop.h"
 #include "ne_usbh.h"
@@ -332,6 +333,41 @@ static int for_us(const u8 *f)
 	return (f[0] & 1) || !memcmp(f, mac, 6);		/* multicast / broadcast, or our MAC */
 }
 
+/* W7: one consumer at a time: the timer's loop above all stops once ne_wl_up() is set */
+u32 ne_dev9_wl_tx(u8 *to, u32 max)
+{
+	u32 r = txq_r, len;
+
+	if (!X || r == txq_w)
+		return 0;
+	__asm__ volatile("lwsync" ::: "memory");
+	len = X->txlen[r % TXQ_N];
+	if (len > max)
+		len = max;
+	memcpy(to, X->txq[r % TXQ_N], len);
+	__asm__ volatile("lwsync" ::: "memory");
+	txq_r = r + 1;
+	ne_dev9.tx++;
+	return len;
+}
+
+void ne_dev9_wl_rx(const u8 *f, u32 n)
+{
+	u64 msr;
+
+	if (!X || n < 14 || n > FRAME_MAX || !for_us(f))
+	{
+		ne_dev9.rx_other++;
+		return;
+	}
+	msr = lock();
+	if (smap_rx(&X->sd, f, n))
+		ne_dev9.rx++;
+	else
+		ne_dev9.rx_drop++;
+	unlock(msr);
+}
+
 void ne_dev9_poll(void)
 {
 	int n, lvl;
@@ -339,7 +375,7 @@ void ne_dev9_poll(void)
 
 	if (!X)
 		return;
-	while (txq_r != txq_w)
+	while (txq_r != txq_w && !ne_wl_up())	/* W7: on Wi-Fi ne_wl.c takes them (ne_dev9_wl_tx) */
 	{
 		u32 r = txq_r, len = X->txlen[r % TXQ_N];
 		const u8 *f = X->txq[r % TXQ_N];
@@ -367,7 +403,7 @@ void ne_dev9_poll(void)
 	{
 		const u8 *f = X->rx;		/* ne_net_rx_poll has dropped the card's 2 bytes already */
 
-		if (n < 14 || !for_us(f))
+		if (n < 14 || !for_us(f) || ne_wl_up())
 		{
 			ne_dev9.rx_other++;
 			continue;
@@ -415,7 +451,7 @@ u64 ne_dev9_timer(u64 a, u64 b)
 	(void)b;
 	ne_dev9.ticks++;
 	ne_dev9_poll();
-	if (ne_dev9_live && ne_dev9.ticks % 500 == 0)
+	if (ne_dev9_live && !ne_wl_up() && ne_dev9.ticks % 500 == 0)
 	{
 		int n = lr_fmt(X->live, sizeof(X->live),
 			"dev9 live: rd %u last %08x wr %u irq %u+%u tx %u/%u/%u rx %u/%u/%u dma %u ph %u/%u/%u chcr %08x "

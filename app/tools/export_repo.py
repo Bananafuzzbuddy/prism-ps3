@@ -248,7 +248,9 @@ if hashlib.sha256(open(os.path.join(lr, "app/setup/carrier.iso"), "rb").read()).
 # takes README.md and FEATURES.md from a release pack's ready/ folder. EXPORT_DRAFT=1 = a dry run: texts that are not final only warn.
 TEXTS_FROM = os.environ.get("TEXTS_FROM", "app/repo")
 for src, dst in ((TEXTS_FROM + "/README.md", "README.md"), (TEXTS_FROM + "/FEATURES.md", "FEATURES.md"), ("app/repo/THANKS.md", "THANKS.md"), ("app/LICENSE", "LICENSE"), ("app/NOTICE.md", "NOTICE.md"),
-                 ("app/TERMS.md", "TERMS.md"), ("app/INSTALL.md", "INSTALL.md")):
+                 ("app/TERMS.md", "TERMS.md"), ("app/INSTALL.md", "INSTALL.md"),
+                 (TEXTS_FROM + "/COMPATIBILITY.md", "COMPATIBILITY.md"),
+                 ("feedback_forms/.github/ISSUE_TEMPLATE/test-report.yml", ".github/ISSUE_TEMPLATE/test-report.yml")):
     copy_file(src, dst)
     count += 1
 with open(os.path.join(repo, ".gitattributes"), "w", newline="\n") as f:
@@ -280,28 +282,28 @@ def is_data(rel):
     return rel.startswith("app/db/") and rel.endswith(".csv") or rel == "LICENSE"
 
 
-# 0.95 (12-13): the PS2 netemu patch's source, on the netemu session's list ONLY (lr/netemu_rel/PUBLISH_LIST.md, ne56rel):
-# netemu_rel/src -> ne/src, its build and the two patch tools -> ne/, the clean-room specs -> ne/cleanroom, the release
+# 0.95 (12-13): the PS2 netemu patch's source, on the netemu session's list ONLY (0.96: lr/netemu_rel_wifi_dns/PUBLISH_LIST.md, ne64dns):
+# netemu_rel_wifi_dns/src -> ne/src, its build and the two patch tools -> ne/, the clean-room specs -> ne/cleanroom, the release
 # .nepatch (our bytes only, no Sony bytes) -> ne/, and the clean-room SELF library selfkit_cr -> selfkit/ (NOT its docs/).
 # Never: out*/, regress_*, cheats, tools/apply_*.py and the other dev tools, pc_kit, ref_jupiter, lr/netemu/src (Cobra-derived).
 NE_PUBLIC = []
-for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel/src"))):
+for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel_wifi_dns/src"))):
     if _f.endswith((".c", ".h", ".S", ".ld")):
-        NE_PUBLIC.append(("netemu_rel/src/" + _f, "ne/src/" + _f))
-NE_PUBLIC += [("netemu_rel/build_ne.sh", "ne/build_ne.sh"), ("netemu_rel/tools/ne_patch.py", "ne/tools/ne_patch.py"),
-              ("netemu_rel/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
-              ("netemu_rel/out_ne56rel/ne56rel.nepatch", "ne/ne56rel.nepatch")]
-for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel/cleanroom"))):
+        NE_PUBLIC.append(("netemu_rel_wifi_dns/src/" + _f, "ne/src/" + _f))
+NE_PUBLIC += [("netemu_rel_wifi_dns/build_ne.sh", "ne/build_ne.sh"), ("netemu_rel_wifi_dns/tools/ne_patch.py", "ne/tools/ne_patch.py"),
+              ("netemu_rel_wifi_dns/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
+              ("netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch", "ne/ne64dns.nepatch")]
+for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel_wifi_dns/cleanroom"))):
     if _f in ("NET_SPEC.md", "ENTRY_SPEC.md", "PROVENANCE.md") or (_f.startswith("carry_") and _f.endswith(".c")):
-        NE_PUBLIC.append(("netemu_rel/cleanroom/" + _f, "ne/cleanroom/" + _f))
+        NE_PUBLIC.append(("netemu_rel_wifi_dns/cleanroom/" + _f, "ne/cleanroom/" + _f))
 NE_PUBLIC += [("netemu/selfkit_cr/" + _f, "selfkit/" + _f) for _f in
               ("selfkit.c", "selfkit.h", "README.md", "SPEC.md", "PROVENANCE.md", "test/selftest.c")]
 NE_PUBLIC += [("netemu/selfkit_cr/probe/" + _f, "selfkit/probe/" + _f)
               for _f in sorted(os.listdir(os.path.join(lr, "netemu/selfkit_cr/probe"))) if _f.endswith(".py")]
 import hashlib as _hl	# noqa: E402
-if _hl.sha256(open(os.path.join(lr, "netemu_rel/out_ne56rel/ne56rel.nepatch"), "rb").read()).hexdigest() != \
-        "a7c4bc8194318108184a9baffe4adec4a9a1828c43e4a5695588ad30a63d12f2":
-    sys.exit("ne56rel.nepatch is not the release one")
+if _hl.sha256(open(os.path.join(lr, "netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch"), "rb").read()).hexdigest() != \
+        "a8d8777340c006cfa26305d59b8bcc0b18f1873617f194bad3087047fb1794f4":
+    sys.exit("ne64dns.nepatch is not the release one")
 for _a, _b in NE_PUBLIC:
     copy_file(_a, _b)
     count += 1
@@ -359,6 +361,8 @@ bad = []
 _ver = re.search(r'APP_VERSION\s+"([0-9.]+)', open(os.path.join(lr, "app/src/version.h"), encoding="utf-8").read()).group(1)
 _rm, _ft = (open(os.path.join(repo, _n), encoding="utf-8").read() for _n in ("README.md", "FEATURES.md"))
 open_texts = []
+if "](COMPATIBILITY.md)" not in _rm or "issues/new?template=test-report.yml" not in _rm:
+    bad.append(("README.md", "does not link COMPATIBILITY.md and the test report form"))
 if "](FEATURES.md)" not in _rm:
     bad.append(("README.md", "does not link FEATURES.md"))
 if "(%s)" % _ver not in _ft.split("\n", 1)[0]:

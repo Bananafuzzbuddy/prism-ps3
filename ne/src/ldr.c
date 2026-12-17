@@ -20,6 +20,7 @@
 				 * 6: ABI 4, ne_tr_usleep on the USB code's sleeps (ne17, 12-01);
 				 * 7: ABI 5, ne_tr_pmkey / ne_tr_pmlabel on the PS-button menu (ne34, 12-10) */
 #define NE_EE_PATCHER	0x122A4CULL	/* netemu's own CONFIG 0x0A EE patcher; 0x17f0d4 calls it at 0x17f148 */
+#define NE_PAD_READ	0xD0BACULL	/* netemu's pad read, called once by its poll 0xBC168 at 0xBC240 (ne58pad) */
 #define NE_USLEEP	0xB8F8CULL	/* netemu's usleep(us): a timer, then sc 7 (it yields); reads r3 only */
 
 typedef int (*f_open)(int, char *);
@@ -321,6 +322,36 @@ NE_ENTRY(u64, ne_tr_pmlabel, (u64 tm, u64 id, u64 a5, u64 a6, u64 a7, u64 a8, u6
 			return v;
 	}
 	return ((f_8)(void *)&d_pm_draw)(tm, id, a5, a6, a7, a8, a9, a10);
+}
+
+/* ne58pad (MODULE_SPEC part C2): netemu's poll 0xBC168 reads the pad once, `bl 0xD0BAC` at 0xBC240 (its only call):
+ * r3 port, r4 the 0xE9 byte, r5 the 0x80-byte buffer, r6 0x80; back r3 = bytes copied, <= 0 = none. The buffer is big-endian
+ * halfwords: +2 = 0x70 + words (0x74 = no pressure, length 0x10; 0x7A / 0x7C = with pressure), +4 digital 1, +6 digital 2, +8..+0xE
+ * sticks, +0x10..+0x26 the 12 pressures. When the game wants pressure the poll copies +0x10..+0x26 WITHOUT looking at the length, so
+ * after a 0x74 read those 24 bytes are whatever the buffer held before. Here: after the stock read, a 0x74 record of >= 0x10 bytes
+ * gets all 12 pressure halfwords written: 0x00FF if the button's bit is set, else 0. Anything else (another header, r3 < 0x10 or
+ * negative) is left alone, and r3 goes back unchanged. No state, no log, no module, no cfg: it works before the module is loaded. */
+typedef u64 (*f_padrd)(u64, u64, u64, u64);
+static const ne_fdesc d_padread = { NE_PAD_READ, NE_TOC };
+
+/* order of the PS2 report bytes 9..20 (and of the halfwords at +0x10): right left up down triangle circle cross square L1 R1 L2 R2.
+ * Each entry: byte offset of the digital halfword's low byte (+5 = digital 1, +7 = digital 2) and the bit */
+static const u8 padp_off[12] = { 5, 5, 5, 5, 7, 7, 7, 7, 7, 7, 7, 7 };
+static const u8 padp_bit[12] = { 0x20, 0x80, 0x10, 0x40, 0x10, 0x20, 0x40, 0x80, 0x04, 0x08, 0x01, 0x02 };
+
+NE_ENTRY(u64, ne_tr_padread, (u64 port, u64 b, u64 buf, u64 len))
+{
+	u64 r = ((f_padrd)(void *)&d_padread)(port, b, buf, len);
+	volatile u8 *p = (volatile u8 *)buf;
+	int i;
+
+	if ((int)r >= 0x10 && p[2] == 0x00 && p[3] == 0x74)
+		for (i = 0; i < 12; i++)
+		{
+			p[0x10 + 2 * i] = 0;
+			p[0x11 + 2 * i] = (p[padp_off[i]] & padp_bit[i]) ? 0xFF : 0;
+		}
+	return r;
 }
 
 NE_ENTRY(int, ne_tr_cdvd_read, (int fd, u64 lba, void *buf, u64 size))

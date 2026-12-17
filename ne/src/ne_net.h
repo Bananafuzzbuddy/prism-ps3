@@ -19,6 +19,8 @@ typedef struct
 
 extern ne_net_state ne_net;
 extern int ne_net_wifiprobe;
+extern s64 ne_net_chan_r;   /* lv1 get_channel's result: 0 = ne_net_chan is valid, 1 = never asked */
+extern u64 ne_net_chan;     /* its first output value (v1), as returned by lv1 */
 
 int  ne_net_init(u32 src_ip, u16 port);
 int  ne_net_tx(const u8 *frame, u32 len);

@@ -7,6 +7,7 @@
 #include "lr.h"
 #include "ne_api.h"
 #include "ne_net.h"
+#include "ne_wl.h"
 
 /* --------------------------------------------------------------- formatter */
 /* %s %c %d %u %x %X %p, flags: 0, width, l / ll. Always NUL-terminates. Returns length. */
@@ -182,7 +183,8 @@ void lr_log(const char *fmt, ...)
 		log_full = 1;
 	}
 	if (ne_net.up)
-		ne_net_udp(line, n);	/* best effort; the RAM / file log is the record */
+		if (!ne_wl_up())	/* W7: on Wi-Fi the wire stays silent: both use the same MAC */
+			ne_net_udp(line, n);	/* best effort; the RAM / file log is the record */
 }
 
 void lr_log_flush(void)

@@ -47,10 +47,10 @@ int ne_cfg_text(char *out, int n, const ne_launch_t *l)
 	 * took 21 s on the slim: netemu's disc window (~26.9 s) ran out and every start quit with 80028F17 */
 	if (l->usb)
 		k = snprintf(out, (size_t)n, "mode=iso\niso=%s\ncarrier=%s\nwait=%d\ntest=0\n%s%s%s%s", l->dev_path, l->mounted, NE_WAIT_MS,
-			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\n" : "");
+			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");
 	else
 		k = snprintf(out, (size_t)n, "mode=net\ncarrier=%s\n%s%s%s%s", l->mounted,
-			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\n" : "");
+			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");
 	if (k < 0 || k >= n || k > NE_CFG_MAX)
 	{
 		out[0] = 0;

@@ -15,6 +15,7 @@ typedef struct
 	int wm_autoplay;	/* v0.22: webMAN's own Auto-Play: 1 on, 0 off, -1 unknown */
 	int flash_stage2;	/* Cobra's /dev_flash/ps2emu/ps2gxemu_stage2.bin is there */
 	char fw[24];		/* "4.93 CEX", from /dev_flash/vsh/etc/version.txt */
+#define FW_VSH_MODULES	493	/* 12-17: btfix + vmcreg use XMB addresses read on 4.93 only: never loaded on another number, 0 (not read) included */
 	int fw_num;		/* v0.49: 493 for 4.93; 0 = not read */
 	int untested;		/* v0.49: PS2 from the card is allowed here but was never run on this firmware / Cobra */
 	char note[170];		/* when untested: what to tell the player */

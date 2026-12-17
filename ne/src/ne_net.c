@@ -57,6 +57,8 @@ static netblk blk __attribute__((aligned(4096)));
 
 ne_net_state ne_net;
 int ne_net_wifiprobe __attribute__((section(".data")));
+s64 ne_net_chan_r __attribute__((section(".data"))) = 1;
+u64 ne_net_chan __attribute__((section(".data"))) = 0;
 static volatile u64 wl_irq_status __attribute__((section(".data"), aligned(64)));
 static u64 bus_base;
 static u32 rx_next;
@@ -298,6 +300,8 @@ int ne_net_init(u32 src_ip, u16 port)
 		}
 		a = b = 0;
 		q = hv(HV_NET_CTRL, (u64)ne_net.bus, (u64)ne_net.dev, GET_CHANNEL, 0, 0, 0, &a, &b);
+		ne_net_chan_r = q;
+		ne_net_chan = a;
 		lr_log("wifi probe: get_channel -> %ld v1 %lx v2 %lx (chan bitmap %lx)\n", (long)q, (unsigned long)a,
 		       (unsigned long)b, (unsigned long)(a >> 48));
 		if (ne_net_wifiprobe)

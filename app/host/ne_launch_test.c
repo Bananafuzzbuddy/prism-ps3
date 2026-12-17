@@ -628,6 +628,8 @@ static const char *cfg_now(void)
 	return t;
 }
 
+static const unsigned char zeros[4096];
+
 static void ne(void)
 {
 	const char *c;
@@ -638,19 +640,21 @@ static void ne(void)
 	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
 	c = cfg_now();
 	ok("hdd online: started (r 0, quit to the XMB, nothing spawned)", case_r == 0 && !case_sp.self[0] && !case_sp.ps2);
-	ok("hdd online: the cfg is mode=net for that file", c && !strcmp(c, "mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\n"));
+	ok("hdd online: the cfg is mode=net for that file", c && !strcmp(c, "mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\n"));
 	ok("hdd online: written before the mount, the mount is the ISO itself, then the request, then the poke",
 		at("fclose " NE_CFG_FILE) >= 0 && at("fclose " NE_CFG_FILE) < at("wm_get /mount_ps3/dev_hdd0/PS2ISO/MGS3D2.ISO")
 		&& at("wm_get /mount_ps3") < at("fclose /dev_hdd0/tmp/wm_request") && at("fclose /dev_hdd0/tmp/wm_request") < at("wm_poke"));
 	ok("hdd online: no BC hand-over (ps2cap) and no card trigger", !has("ps2cap_send") && !has("prism_lr.cfg") && !has("prism_a01.cfg"));
 
-	/* an HDD game, online off: no cfg at all (a stale one removed), stock netemu */
+	/* an HDD game, online off: 0.94 writes a cfg here too, without the adapter (the PS2's USB port); a stale one is replaced */
 	console(0x08, 0, 1);
 	chk.ne = NE_INSTALLED;
 	online = 0;
 	mf_put(NE_CFG_FILE, "mode=iso\n", 9);
 	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
-	ok("hdd online off: started, the stale cfg removed, none written", case_r == 0 && !cfg_now() && !has("fclose " NE_CFG_FILE) && has("wm_get /mount_ps3/dev_hdd0/PS2ISO/MGS3D2.ISO"));
+	c = cfg_now();
+	ok("hdd online off: started, mode=net with no adapter and no Wi-Fi line", case_r == 0 && c
+		&& !strcmp(c, "mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\n") && has("wm_get /mount_ps3/dev_hdd0/PS2ISO/MGS3D2.ISO"));
 	ok("hdd online off: the module's copy file still prepared, before the mount",
 		at("ne_direct_prepare") >= 0 && at("ne_direct_prepare") < at("wm_get /mount_ps3"));
 
@@ -660,7 +664,7 @@ static void ne(void)
 	run("", P_PS2, game("/dev_usb001/PS2ISO/MGS3D2.ISO", 0, 4, "SLUS_212.43"), 0);
 	c = cfg_now();
 	ok("usb: the cfg serves the stick's file through the carrier", case_r == 0 && c && !strcmp(c,
-		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLUS_212.43\nsmap=1\ndma=1\n"));
+		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\n"));
 	/* 12-03, the slim: without test=0 the module times six 16 MB reads in setup (21 s for the first) and netemu quits
 	 * with 80028F17 */
 	ok("usb: the module's speed test is turned off (test=0)", c && strstr(c, "\ntest=0\n"));
@@ -712,6 +716,20 @@ static void ne(void)
 	 * it at EVERY netemu start (this XMB one included, or the next start has nothing to read), before the mount */
 	ok("no start block: the module's copy file prepared, before the mount (so the next start can be direct)",
 		at("ne_direct_prepare") >= 0 && at("ne_direct_prepare") < at("wm_get /mount_ps3"));
+
+	/* 12-16: a game over 4 GiB, in parts on the stick: started by its whole name, the numbers never in the cfg */
+	console(0x09, 0, 1);
+	chk.ne = NE_INSTALLED;
+	mf_put("/dev_usb001/PS2ISO/BIG.iso.0", zeros, 4096);
+	mf_put("/dev_usb001/PS2ISO/BIG.iso.1", "x", 1);
+	run("", P_PS2, game("/dev_usb001/PS2ISO/BIG.iso", 0, 4, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("usb in parts: started, the cfg names the whole, no .0 in it", case_r == 0 && c && strstr(c, "\niso=/PS2ISO/BIG.iso\n") && !strstr(c, ".iso."));
+	console(0x09, 0, 1);
+	chk.ne = NE_INSTALLED;
+	mf_put("/dev_usb001/PS2ISO/BIG.iso.1", "x", 1);
+	run("", P_PS2, game("/dev_usb001/PS2ISO/BIG.iso", 0, 4, "SLUS_212.43"), 0);
+	ok("usb in parts, .0 gone: refused (-61), no cfg", case_r == -61 && !has("wm_get") && !cfg_now());
 
 	/* refusals: nothing mounted, no cfg left */
 	console(0x09, 0, 1);

@@ -9,7 +9,10 @@
 /* ne16: the .cht file and its pair table (ne_cht.c) take XBUF's unused tail; the adapter's state (65008 bytes on ne15)
  * must end below it, and install checks only the adapter's part for zero (the table is written after install). */
 #define NE_CHT_BASE		0x31F0000ULL
-#define NE_CHT_END		NE_XBUF_END
+#define NE_CHT_END		NE_WL_BASE
+/* W7 (12-15): the Wi-Fi driver's buffers (ne_wl.c) take the patch table's unused tail (it uses 45 KB) */
+#define NE_WL_BASE		0x31FB800ULL
+#define NE_WL_END		NE_XBUF_END
 /* 12-04: the PS2 USB port's state (ne_usbh.c: OHCI + headset + mic ring, ~19 KB) takes XBUF's middle 64 KB; the module's
  * own .bss had ~4.6 KB left before NE_DATA_END. The adapter's state must end below it (asserted in ne_dev9.c). */
 #define NE_USBH_BASE		0x31E0000ULL
@@ -33,5 +36,8 @@ u64  ne_dev9_timer(u64 a, u64 b);
 int  ne_dev9_arm(void);
 u64  ne_dev9_mbox(u64 ls, u64 value);
 void ne_dev9_log(void);
+/* W7: the adapter on Wi-Fi (ne_wl.c). tx: the PS2's next frame copied out, 0 = none. rx: one received frame */
+u32  ne_dev9_wl_tx(u8 *to, u32 max);
+void ne_dev9_wl_rx(const u8 *f, u32 n);
 
 #endif

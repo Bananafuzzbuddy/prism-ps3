@@ -123,7 +123,7 @@ static const char *ne_state_text(col_t *c, char *detail, int n)
 	if (chk.ne == NE_INSTALLED)
 	{
 		*c = GLOW;
-		snprintf(detail, n, ne_on ? "Hard disk and USB games start under netemu. Online on (LAN cable)."
+		snprintf(detail, n, ne_on ? "Hard disk and USB games start under netemu. Online on (LAN, Wi-Fi)."
 			: "Hard disk and USB games start under netemu. Online is off.");
 		return "PS2 netemu installed";
 	}
@@ -775,7 +775,7 @@ int settings_pad(unsigned pressed)
 			else if (ne_online_set(!ne_online_on()) != 0)
 				ui_say("Could not save the setting.");
 			else
-				ui_say(ne_online_on() ? "PS2 games get the network adapter (online needs a LAN cable)."
+				ui_say(ne_online_on() ? "PS2 games get the network adapter (online: LAN cable or Wi-Fi)."
 					: "PS2 games start without the network adapter.");
 			pl_refresh();
 			return DO_NOTHING;

@@ -30,6 +30,12 @@ int main(void)
 	checks++;
 	if (r != NE_ROUTE_NATIVE)
 		fails++, printf("FAIL a NULL why\n");
+	/* 12-16: the copy screen's words for a PS2 game on a USB drive, per console */
+	checks += 4;
+	fails += strcmp(usb_ps2_note(0, 0), "to keep it, not to play from") != 0;
+	fails += strcmp(usb_ps2_note(0, 1), "to keep it, not to play from") != 0;
+	fails += usb_ps2_note(1, 1)[0] != 0;
+	fails += strstr(usb_ps2_note(1, 0), "install PS2 netemu") == NULL || strstr(usb_ps2_note(1, 0), "not to play") != NULL;
 	printf("ne_gate: %d checks, %d failed (families 0-2 = BC / unknown: always NATIVE)\n", checks, fails);
 	return fails ? 1 : 0;
 }

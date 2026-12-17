@@ -28,3 +28,12 @@ Sources opened:
   (`bcl 20,31`, `@ha` / `@l` of `sym - label` as REL16, top-level `asm`), from general knowledge; nothing fetched.
 
 Not opened: any other ne_entry.h, any ps2emu.h, any Cobra / ps2emu stage source.
+
+## Part 3: ne_net_chan / ne_net_chan_r (2026-12-15, Wi-Fi port)
+
+Opened: src/ne_net.c, src/ne_net.h (only the regions around ne_net_wifiprobe and the get_channel call).
+Changed: src/ne_net.h gained two extern declarations (ne_net_chan_r, ne_net_chan). src/ne_net.c gained their definitions
+(.data, initial 1 and 0) and two assignments right after the existing GET_CHANNEL lv1 call in ne_net_init. No behaviour,
+call order or log text changed.
+Not opened: cleanroom/NET_SPEC.md, cleanroom/carry_*.c, src/ne.h, src/ne_libc.h, src/lr.h, src/ne_hv.S, and anything outside
+the listed files (no other lr/ folder, no Cobra or online source).

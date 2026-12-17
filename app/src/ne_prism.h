@@ -5,7 +5,7 @@
 
 #define NE_APP_SETUP	"/dev_hdd0/game/PRSM00001/USRDIR/setup"
 #define NE_SRC_SELF	NE_APP_SETUP "/ps2_netemu_ne.self"	/* the ne19 release build (lr/out/ne19.tested) */
-#define NE_SRC_PATCH	NE_APP_SETUP "/ne56rel.nepatch"	/* option A: our bytes only; 0.95: ne56 release (lr/netemu_rel/out_ne56rel; 0.94 ne50rel) */
+#define NE_SRC_PATCH	NE_APP_SETUP "/ne64dns.nepatch"	/* option A: our bytes only; ne64dns (lr/netemu_rel_wifi_dns/rel_ne64dns): ne56rel + Wi-Fi + the DS4 / DualSense pad fix */
 #define NE_SRC_CHT	NE_APP_SETUP "/prism_ne.cht"		/* SaveMGO's codes (lr/netemu/cheats/prism_ne.cht) */
 #define NE_SRC_CARRIER	NE_APP_SETUP "/carrier.iso"		/* setup.c SRC_CARRIER */
 #define NE_CHT		"/dev_hdd0/tmp/prism_ne.cht"		/* where the module reads the patches */

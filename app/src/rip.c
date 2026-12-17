@@ -43,6 +43,10 @@
 #include "drive.h"
 #include "cardcheck.h"	/* v0.65 */
 #include "usbps2.h"	/* 0.87: PS2 games on a USB drive's exFAT volume, copied as a card's are */
+#include "ps2parts.h"	/* 12-16: a PS2 game in parts on a USB drive */
+#include "check.h"
+#include "ne_install.h"	/* NE_INSTALLED */
+#include "ne_gate.h"	/* usb_ps2_note */
 int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
 
 #define BD		"/dev_bdvd"
@@ -314,7 +318,8 @@ static int verify_parts(const char *src, const char *dir, const char *name, u64 
 	u8 *b2 = (u8 *)malloc(BUF_SZ);
 	char p[300];
 	sysFSStat st;
-	s32 fa = -1, fb = -1;
+	ps2p_t fa;	/* 12-16: the original may be in parts too */
+	s32 fb = -1;
 	u64 off = 0, t_shown = 0, g = 0;
 	int r = 0, part = -1;
 
@@ -325,14 +330,16 @@ static int verify_parts(const char *src, const char *dir, const char *name, u64 
 		snprintf(p, sizeof p, "%s/%s.0", dir, name);
 	}
 	logf_("  read back %s%s", p, part == 0 ? " and the parts after it" : "");
-	if (!b2 || !buf || sysFsOpen(src, SYS_O_RDONLY, &fa, NULL, 0) != 0 || sysFsOpen(p, SYS_O_RDONLY, &fb, NULL, 0) != 0)
+	if (!b2 || !buf || sysFsOpen(p, SYS_O_RDONLY, &fb, NULL, 0) != 0)
+		r = -1;
+	if (ps2p_open(&fa, src) != 0 || fa.size != size)
 		r = -1;
 	while (!r && off < size)
 	{
 		u32 n = size - off < BUF_SZ ? (u32)(size - off) : BUF_SZ, have = 0;
 		u64 ra = 0;
 
-		if (sysFsRead(fa, buf, n, &ra) != 0 || ra != n)
+		if (ps2p_read(&fa, buf, n, &ra) != 0 || ra != n)
 			r = -2;
 		while (!r && have < n)
 		{
@@ -383,8 +390,7 @@ static int verify_parts(const char *src, const char *dir, const char *name, u64 
 				r = -3;
 		}
 	}
-	if (fa >= 0)
-		sysFsClose(fa);
+	ps2p_close(&fa);
 	if (fb >= 0)
 		sysFsClose(fb);
 	free(b2);
@@ -398,13 +404,13 @@ static int verify_exfat(const char *src, const char *sub, const char *name, u64 
 {
 	u8 *b2 = (u8 *)malloc(BUF_SZ);
 	char p[300];
-	s32 fa = -1;
+	ps2p_t fa;
 	u64 off = 0, t_shown = 0, csize = 0;
 	int r = 0, att = 0;
 
 	snprintf(p, sizeof p, "/%s/%s", sub, name);
 	logf_("  read back exFAT %s", p);
-	if (!b2 || !buf || sysFsOpen(src, SYS_O_RDONLY, &fa, NULL, 0) != 0)
+	if (ps2p_open(&fa, src) != 0 || !b2 || !buf)
 		r = -1;
 	if (!r)
 	{
@@ -425,7 +431,7 @@ static int verify_exfat(const char *src, const char *sub, const char *name, u64 
 		u32 n = size - off < BUF_SZ ? (u32)(size - off) : BUF_SZ;
 		u64 ra = 0;
 
-		if (sysFsRead(fa, buf, n, &ra) != 0 || ra != n || lr_file_read(off, b2, n))
+		if (ps2p_read(&fa, buf, n, &ra) != 0 || ra != n || lr_file_read(off, b2, n))
 			r = -2;
 		else if (memcmp(buf, b2, n))
 			r = -7;
@@ -443,8 +449,7 @@ static int verify_exfat(const char *src, const char *sub, const char *name, u64 
 	}
 	if (att)
 		fsport_detach();
-	if (fa >= 0)
-		sysFsClose(fa);
+	ps2p_close(&fa);
 	free(b2);
 	logf_("  read back ended %d at %llu of %llu", r, (unsigned long long)off, (unsigned long long)size);
 	return r;
@@ -632,6 +637,13 @@ static int slot_dev(int i)
 	return i == 0 || i == 10 || i == 11;
 }
 
+/* 12-16: device i takes a PS2 image over 4 GiB as parts: the SD card's FAT32 part (/PS2PRISM) and, new, the USB drives
+ * (/PS2ISO: listed by games.c scan_fs_ps2 as one game, joined by netemu's module) */
+static int fat_parts(int i)
+{
+	return ps2_img && (i == 0 || (i >= 2 && i <= 9));
+}
+
 static int usable(int i)
 {
 	/* v0.82: a PS3 ISO under 4 GB may go to a card's FAT32 part too: ps3sd.c plays it from there (11-27, the card's
@@ -640,7 +652,7 @@ static int usable(int i)
 		return 0;
 	if (IS_EXF(i))
 		return devs[i].present && exf_ok[EXF_SLOT(i)] && (!pick_many || devs[i].free >= total);	/* v0.67: room for the whole batch */
-	if (i == 0 && ps2_img)		/* in parts if need be */
+	if (fat_parts(i))		/* in parts if need be */
 		return devs[i].present && i != src_dev && devs[i].free >= total + (64u << 20);
 	return devs[i].present && i != src_dev && devs[i].free >= total + (64u << 20) && !(devs[i].fat && bigfile);
 }
@@ -688,6 +700,13 @@ static void draw_pick(int sel, int asking, int yes)
 			snprintf(ln, sizeof ln, "the ISO is over 4 GB: this part of the card is FAT32");
 		else if (i == 0 && ps2_img && bigfile)
 			snprintf(ln, sizeof ln, ok ? "%s free, as parts under 4 GB" : "%s free, not enough room", a);
+		else if (ps2_img && i >= 2 && i <= 9 && ok)
+		{
+			/* v0.78; 12-16: what it can do there depends on the console (ne_gate.h) */
+			const char *note = usb_ps2_note(chk.nonbc, chk.ne == NE_INSTALLED);
+
+			snprintf(ln, sizeof ln, "%s free%s%s%s", a, bigfile && !note[0] ? ", as parts under 4 GB" : "", note[0] ? "  " "\x7f" "  " : "", note);
+		}
 		else if (IS_EXF(i))
 		{
 			if (ok)
@@ -697,9 +716,7 @@ static void draw_pick(int sel, int asking, int yes)
 			else
 				snprintf(ln, sizeof ln, "%s", exf_why[EXF_SLOT(i)]);
 		}
-		else if (ps2_img && i >= 2 && i <= 9 && ok)
-			snprintf(ln, sizeof ln, "%s free  " "\x7f" "  to keep it, not to play from", a);	/* v0.78 */
-		else if (!devs[i].fat || !bigfile)
+		else if (!devs[i].fat || !bigfile || fat_parts(i))
 			snprintf(ln, sizeof ln, ok ? "%s free" : "%s free  " "\x7f" "  not enough room", a);
 		else
 			snprintf(ln, sizeof ln, "a file is over 4 GB: FAT32 cannot hold it");
@@ -741,7 +758,7 @@ static void draw_pick(int sel, int asking, int yes)
 				snprintf(raw, sizeof raw, "They go to the exFAT part's /%s, one after another", dest_sub);
 			else if (pick_many)
 				snprintf(raw, sizeof raw, "They go to %s/%s, one after another", devs[sel].path, sub_on(sel));
-			else if (sel == 0 && ps2_img && bigfile)
+			else if (fat_parts(sel) && bigfile)
 				snprintf(raw, sizeof raw, "It goes to %s/%s/%s.0, .1 ...", devs[sel].path, sub_on(sel), dest_name);
 			else if (IS_EXF(sel))
 				snprintf(raw, sizeof raw, "It goes to the exFAT part's /%s/%s", dest_sub, dest_name);
@@ -1133,7 +1150,7 @@ static int copy_to_exfat(const char *src, u64 size)
 {
 	exw_dev dv;
 	char why[160];
-	s32 in;
+	ps2p_t in;	/* 12-16: whole or in parts */
 	int r = 0;
 	u64 last = done;
 
@@ -1144,7 +1161,7 @@ static int copy_to_exfat(const char *src, u64 size)
 		exc_close();
 		return -1;
 	}
-	if (sysFsOpen(src, SYS_O_RDONLY, &in, NULL, 0) != 0)
+	if (ps2p_open(&in, src) != 0)
 	{
 		exw_abort();
 		exc_close();
@@ -1155,7 +1172,7 @@ static int copy_to_exfat(const char *src, u64 size)
 	{
 		u64 n = 0;
 
-		if (sysFsRead(in, buf, BUF_SZ, &n) != 0)
+		if (ps2p_read(&in, buf, BUF_SZ, &n) != 0)
 		{
 			r = -6;
 			snprintf(first_bad, sizeof first_bad, "reading %s", src);
@@ -1183,7 +1200,7 @@ static int copy_to_exfat(const char *src, u64 size)
 			}
 		}
 	}
-	sysFsClose(in);
+	ps2p_close(&in);
 	if (!r)
 	{
 		if (exw_finish(why, sizeof why))
@@ -1287,7 +1304,8 @@ static int pk_finish(const rc_parts *p, int keep)
 		pk_path(a, sizeof a, i, 0);
 		sysFsUnlink(a);
 	}
-	for (i = p->split ? 0 : -1; i < (p->split ? p->parts : 0) && !r; i++)
+	/* 12-16: .0 is named last: it is the part that lists the game, so a power cut here never shows a short one */
+	for (i = p->split ? p->parts - 1 : -1; i >= (p->split ? 0 : -1) && !r; i--)
 	{
 		pk_path(a, sizeof a, i, 1);
 		pk_path(b, sizeof b, i, 0);
@@ -1305,22 +1323,22 @@ static int pk_finish(const rc_parts *p, int keep)
 	return r ? -6 : 0;
 }
 
-/* a PS2 game file from the hard disk into dir on a FAT32 device */
-static int copy_to_parts(const char *src, const char *dir, const char *name, u64 size)
+/* a PS2 game (12-16: whole or in parts, ps2parts.h) into dir; whole_max: RC_WHOLE_MAX on FAT32, 0 on the hard disk */
+static int copy_to_parts(const char *src, const char *dir, const char *name, u64 size, u64 whole_max)
 {
 	rc_parts p;
-	s32 in;
+	ps2p_t in;
 	int r = 0;
 	u64 last = done;
 
-	logf_("> %s (%llu bytes) to %s/%s%s", src, (unsigned long long)size, dir, name, size > RC_WHOLE_MAX ? " in parts" : "");
+	logf_("> %s (%llu bytes) to %s/%s%s", src, (unsigned long long)size, dir, name, whole_max && size > whole_max ? " in parts" : "");
 	pk_begin(&p, dir, name);
-	if (rc_parts_begin(&p, size, RC_PART_MAX, RC_WHOLE_MAX))
+	if (rc_parts_begin(&p, size, RC_PART_MAX, whole_max))
 	{
 		snprintf(first_bad, sizeof first_bad, "%s (too big for %d parts)", src, RC_PARTS_MAX);
 		return -1;
 	}
-	if (sysFsOpen(src, SYS_O_RDONLY, &in, NULL, 0) != 0)
+	if (ps2p_open(&in, src) != 0)
 	{
 		snprintf(first_bad, sizeof first_bad, "%s (could not open)", src);
 		return -2;
@@ -1329,7 +1347,7 @@ static int copy_to_parts(const char *src, const char *dir, const char *name, u64
 	{
 		u64 n = 0;
 
-		if (sysFsRead(in, buf, BUF_SZ, &n) != 0)
+		if (ps2p_read(&in, buf, BUF_SZ, &n) != 0)
 		{
 			r = -6;
 			snprintf(first_bad, sizeof first_bad, "reading %s", src);
@@ -1340,7 +1358,7 @@ static int copy_to_parts(const char *src, const char *dir, const char *name, u64
 		if (rc_parts_write(&p, buf, (u32)n))
 		{
 			r = -4;
-			snprintf(first_bad, sizeof first_bad, "writing to the card at %llu MB", (unsigned long long)(done >> 20));
+			snprintf(first_bad, sizeof first_bad, "writing the copy at %llu MB", (unsigned long long)(done >> 20));
 			break;
 		}
 		done += n;
@@ -1356,7 +1374,7 @@ static int copy_to_parts(const char *src, const char *dir, const char *name, u64
 			}
 		}
 	}
-	sysFsClose(in);
+	ps2p_close(&in);
 	if (rc_parts_end(&p) && !r)
 	{
 		r = -5;
@@ -1365,7 +1383,7 @@ static int copy_to_parts(const char *src, const char *dir, const char *name, u64
 	if (pk_finish(&p, r == 0) && !r)
 	{
 		r = -7;
-		snprintf(first_bad, sizeof first_bad, "naming %s on the card", name);
+		snprintf(first_bad, sizeof first_bad, "giving %s its name", name);
 	}
 	lr_fs_forget();
 	logf_("  copy in parts ended %d: %d file(s)", r, p.parts);
@@ -2212,13 +2230,13 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 		n = game_files(plat, g, flist, 64);
 		for (i = 0; i < n; i++)
 		{
-			sysFSStat st;
+			u64 fsz;
 
-			if (sysFsStat(flist[i], &st) == 0)
+			if (ps2p_stat(flist[i], &fsz, NULL) == 0)	/* 12-16: a PS2 game in parts is one item, all of it */
 			{
-				total += st.st_size;
+				total += fsz;
 				nfiles++;
-				if (st.st_size > FAT32_MAX && !bigfile)
+				if (fsz > FAT32_MAX && !bigfile)
 				{
 					bigfile = 1;
 					snprintf(first_bad, sizeof first_bad, "%s", flist[i]);
@@ -2253,7 +2271,7 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 		{
 			if (IS_EXF(d) && exf_why[EXF_SLOT(d)][0])
 				snprintf(msg, msg_n, "%s", exf_why[EXF_SLOT(d)]);
-			else if (devs[d].fat && bigfile && !(d == 0 && ps2_img))
+			else if (devs[d].fat && bigfile && !fat_parts(d))
 				snprintf(msg, msg_n, "a file is over 4 GB: %s cannot hold it", devs[d].name);
 			else
 				snprintf(msg, msg_n, "no room for it on %s", devs[d].name);
@@ -2297,19 +2315,20 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 		for (i = 0; i < n && !r; i++)
 		{
 			const char *b = strrchr(flist[i], '/');
-			sysFSStat st;
+			u64 fsz;
+			int src_parts;
 
 			snprintf(dst, sizeof dst, "%s/%s/%s", devs[d].path, dest_sub, b ? b + 1 : flist[i]);
-			if (sysFsStat(flist[i], &st) != 0)
+			if (ps2p_stat(flist[i], &fsz, &src_parts) != 0)
 				continue;
 			if (IS_EXF(d))
 			{
 				snprintf(dest_name, sizeof dest_name, "%s", b ? b + 1 : flist[i]);
-				r = copy_to_exfat(flist[i], st.st_size);
+				r = copy_to_exfat(flist[i], fsz);
 				if (!r && !stop && move_after)
 				{
 					/* v0.76: read back through the card reader */
-					int v = verify_exfat(flist[i], dest_sub, dest_name, st.st_size);
+					int v = verify_exfat(flist[i], dest_sub, dest_name, fsz);
 
 					if (v == -9)
 						move_unchecked = 1;
@@ -2320,15 +2339,16 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 					}
 				}
 			}
-			else if (ps2_img && d == 0)
+			else if (fat_parts(d) || src_parts)
 			{
-				/* the card's FAT32 part: /PS2PRISM, in parts when it is over 4 GiB */
-				snprintf(dst, sizeof dst, "%s/%s", devs[d].path, PS2_FAT_DIR);
-				r = copy_to_parts(flist[i], dst, b ? b + 1 : flist[i], st.st_size);
+				/* the card's FAT32 part (/PS2PRISM) and 12-16 the USB drives (/PS2ISO): in parts when it is over 4 GiB.
+				 * A game that IS in parts goes this way to any other place, and is one file again on the hard disk */
+				snprintf(dst, sizeof dst, "%s/%s", devs[d].path, sub_on(d));
+				r = copy_to_parts(flist[i], dst, b ? b + 1 : flist[i], fsz, devs[d].fat ? RC_WHOLE_MAX : 0);
 				if (!r && !stop && move_after)
 				{
 					/* v0.76: the file, or its parts end to end, against the original */
-					int v = verify_parts(flist[i], dst, b ? b + 1 : flist[i], st.st_size);
+					int v = verify_parts(flist[i], dst, b ? b + 1 : flist[i], fsz);
 
 					if (v == -9)
 						move_unchecked = 1;
@@ -2341,11 +2361,11 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 			}
 			else
 			{
-				r = copy_file(flist[i], dst, st.st_size);
+				r = copy_file(flist[i], dst, fsz);
 				if (!r && !stop && move_after)
 				{
 					/* v0.75: the copy is read back against the original before the original may go */
-					int v = verify_file(flist[i], dst, st.st_size);
+					int v = verify_file(flist[i], dst, fsz);
 
 					if (v == -9)
 						move_unchecked = 1;	/* stopped: the copy stays, so does the original */
@@ -2365,8 +2385,8 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 	free(buf);
 	buf = NULL;
 	logf_("copy ended %d: %llu of %llu bytes", r, (unsigned long long)done, (unsigned long long)total);
-	if (stop && ps2_img && (d == 0 || IS_EXF(d)))
-		snprintf(msg, msg_n, "Stopped: nothing kept on the card");
+	if (stop && ps2_img && (fat_parts(d) || IS_EXF(d)))
+		snprintf(msg, msg_n, "Stopped: nothing kept on %s", devs[d].name);
 	else if (stop)
 		snprintf(msg, msg_n, "Stopped: the copy on %s is only part of the game", devs[d].name);
 	else if (r && verify_bad)
@@ -2537,15 +2557,15 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 				nf = game_files(plat, g, flist, 64);
 				for (i = 0; i < nf; i++)
 				{
-					sysFSStat st;
+					u64 fsz;
 
-					if (sysFsStat(flist[i], &st) == 0)
+					if (ps2p_stat(flist[i], &fsz, NULL) == 0)
 					{
-						total += st.st_size;
-						if (st.st_size > FAT32_MAX)
+						total += fsz;
+						if (fsz > FAT32_MAX)
 							bigfile = 1;
-						if (st.st_size > biggest)
-							biggest = st.st_size;
+						if (fsz > biggest)
+							biggest = fsz;
 					}
 				}
 			}

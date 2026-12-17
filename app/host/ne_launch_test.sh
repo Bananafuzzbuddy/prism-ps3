@@ -7,7 +7,7 @@
 set -o pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NEW="${1:-$HERE/../src}"
-BASE="$HERE/../base_087/src"
+BASE="${BASE:-$HERE/../backup_2026-12-16_pre_usbcopy/src}"	# 12-16: 0.95.2 (was 0.87, whose copy is in lr/app_ne/base_087)
 B="$HOME/prism_ne_host/launch"
 mkdir -p "$B"
 build() {   # $1 tag, $2 src dir, extra .c files after
@@ -16,17 +16,17 @@ build() {   # $1 tag, $2 src dir, extra .c files after
   gcc -O1 -Wall -Wno-format-truncation -Wno-unused-result -Dfopen=fake_fopen -I"$HERE/stub_sysfs" -I"$HERE/stub_ne" -I"$HERE/stub" -I"$src" \
       "$HERE/ne_launch_test.c" "$B/launch_$tag.c" "$@" -o "$B/ne_launch_$tag" 2> "$B/build_$tag.txt" || { cat "$B/build_$tag.txt"; echo "BROKEN build $tag"; exit 3; }
 }
-build base "$BASE"
-build new "$NEW" "$NEW/ne_cfg.c" "$NEW/ne_gate.c" "$NEW/usbps2.c"
+build base "$BASE" "$BASE/ne_cfg.c" "$BASE/ne_gate.c" "$BASE/usbps2.c"
+build new "$NEW" "$NEW/ne_cfg.c" "$NEW/ne_gate.c" "$NEW/usbps2.c" "$NEW/ps2parts.c"
 "$B/ne_launch_base" bc > "$B/bc_base.txt" || { echo "BROKEN base run"; exit 3; }
 "$B/ne_launch_new" bc > "$B/bc_new.txt" || { echo "BROKEN new run"; exit 3; }
 cases=$(grep -c "^== " "$B/bc_base.txt")
 events=$(grep -c "^  " "$B/bc_base.txt")
 rc=0
 if diff -u "$B/bc_base.txt" "$B/bc_new.txt" > "$B/bc_diff.txt"; then
-  echo "PASS BC differential: $cases starts on 7 BC configurations, $events lines, identical to 0.87's launch.c"
+  echo "PASS BC differential: $cases starts on 7 BC configurations, $events lines, identical to 0.95.2's launch.c"
 else
-  echo "FAIL BC differential: the new launch.c differs from 0.87's on a BC console:"; head -40 "$B/bc_diff.txt"; rc=1
+  echo "FAIL BC differential: the new launch.c differs from 0.95.2's on a BC console:"; head -40 "$B/bc_diff.txt"; rc=1
 fi
 [ "$cases" = 70 ] || { echo "FAIL BC differential ran $cases cases, want 70"; rc=1; }
 "$B/ne_launch_new" ne || rc=1

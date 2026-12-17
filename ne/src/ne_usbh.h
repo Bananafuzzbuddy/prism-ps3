@@ -37,6 +37,7 @@ extern ne_usbh_stats ne_usbh;
 
 int  ne_usbh_cfg(const char *k, const char *v);	/* "hs" = off|tone|pico|usb, "kb" / "ms" = on|off -> 1; else 0 */
 void ne_usbh_off(void);				/* the cfg is not for this launch: hs off */
+int  ne_usbh_jup(void);		/* W7: the jup= mode */
 int  ne_usbh_on(void);				/* 1 when hs is tone or pico */
 int  ne_usbh_install(void);			/* -> 0 installed, 1 hs off (nothing done), <0 why not */
 int  ne_usbh_wants_usb(void);			/* 1 for hs=pico: NE's LDD must be registered even in mode net */

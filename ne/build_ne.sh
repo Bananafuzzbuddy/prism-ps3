@@ -30,11 +30,11 @@ ppu-gcc $CFLAGS $LDFLAGS -T ldr.ld -Wl,-Map="$OUT/ne_ldr.map" -o "$OUT/ne_ldr.el
 ppu-objcopy -O binary -R .bss "$OUT/ne_ldr.elf" "$OUT/ne_ldr.bin"
 
 # ---- module
-for f in mod_main ne_usbd ne_msc ne_api ne_log ne_libc lr_fs ne_net ne_limg ne_smap ne_dev9 ne_cht ne_usl ne_ohci ne_mic ne_hs hs_dev ne_stop ne_usbh ne_kb ne_ms ne_tb hs_uac ne_pm ne_hub; do cc $f.c $f.o; done
+for f in mod_main ne_usbd ne_msc ne_api ne_log ne_libc lr_fs ne_net ne_limg ne_smap ne_dev9 ne_cht ne_usl ne_ohci ne_mic ne_hs hs_dev ne_stop ne_usbh ne_kb ne_ms ne_tb hs_uac ne_pm ne_hub ne_jup ne_wl ne_padps; do cc $f.c $f.o; done
 ppu-gcc $CFLAGS -c -o "$OBJ/ne_hv.o" ne_hv.S
 ppu-gcc $CFLAGS -c -o "$OBJ/mod_head.o" mod_head.S
 ppu-gcc $CFLAGS $LDFLAGS -T mod.ld -Wl,-Map="$OUT/prism_ne.map" -o "$OUT/prism_ne.elf" \
-	"$OBJ/mod_head.o" "$OBJ"/mod_main.o "$OBJ"/ne_usbd.o "$OBJ"/ne_msc.o "$OBJ"/ne_api.o "$OBJ"/ne_log.o "$OBJ"/ne_libc.o "$OBJ"/lr_fs.o "$OBJ"/ne_net.o "$OBJ"/ne_limg.o "$OBJ"/ne_smap.o "$OBJ"/ne_dev9.o "$OBJ"/ne_cht.o "$OBJ"/ne_usl.o "$OBJ"/ne_ohci.o "$OBJ"/ne_mic.o "$OBJ"/ne_hs.o "$OBJ"/hs_dev.o "$OBJ"/ne_stop.o "$OBJ"/ne_usbh.o "$OBJ"/ne_kb.o "$OBJ"/ne_ms.o "$OBJ"/ne_tb.o "$OBJ"/hs_uac.o "$OBJ"/ne_pm.o "$OBJ"/ne_hub.o "$OBJ"/ne_hv.o
+	"$OBJ/mod_head.o" "$OBJ"/mod_main.o "$OBJ"/ne_usbd.o "$OBJ"/ne_msc.o "$OBJ"/ne_api.o "$OBJ"/ne_log.o "$OBJ"/ne_libc.o "$OBJ"/lr_fs.o "$OBJ"/ne_net.o "$OBJ"/ne_limg.o "$OBJ"/ne_smap.o "$OBJ"/ne_dev9.o "$OBJ"/ne_cht.o "$OBJ"/ne_usl.o "$OBJ"/ne_ohci.o "$OBJ"/ne_mic.o "$OBJ"/ne_hs.o "$OBJ"/hs_dev.o "$OBJ"/ne_stop.o "$OBJ"/ne_usbh.o "$OBJ"/ne_kb.o "$OBJ"/ne_ms.o "$OBJ"/ne_tb.o "$OBJ"/hs_uac.o "$OBJ"/ne_pm.o "$OBJ"/ne_hub.o "$OBJ"/ne_jup.o "$OBJ"/ne_wl.o "$OBJ"/ne_padps.o "$OBJ"/ne_hv.o
 ppu-objcopy -O binary -R .bss "$OUT/prism_ne.elf" "$OUT/prism_ne_raw.bin"
 
 ls -l "$OUT/ne_ldr.bin" "$OUT/prism_ne_raw.bin"

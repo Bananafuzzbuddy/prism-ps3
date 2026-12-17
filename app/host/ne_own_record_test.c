@@ -50,7 +50,7 @@ int main(int argc, char **argv)
 	ok("patch target as hex", !ne_own_patch_target_hex(patch, sizeof patch, hx) && !strcmp(hx, "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3"));
 	ok("a short patch is refused", ne_own_patch_target_hex(patch, sizeof patch - 1, hx) == -1 && hx[0] == 0);
 
-	/* the real ne56rel.nepatch, if given: its target must be the ELF netemu reported (49a06da8) */
+	/* the real ne64dns.nepatch, if given: its target must be the ELF netemu reported (b3b6ee8c) */
 	if (argc > 1)
 	{
 		static uint8_t big[1 << 20];
@@ -59,9 +59,9 @@ int main(int argc, char **argv)
 
 		if (f)
 			fclose(f);
-		ok("ne56rel.nepatch: a good patch", n > 0 && !ne_own_patch_target_hex(big, n, hx));
+		ok("ne64dns.nepatch: a good patch", n > 0 && !ne_own_patch_target_hex(big, n, hx));
 		printf("     target ELF sha1 %s\n", hx);
-		ok("ne56rel.nepatch: target 49a06da8", !strncmp(hx, "49a06da8", 8));
+		ok("ne64dns.nepatch: target b3b6ee8c", !strncmp(hx, "b3b6ee8c", 8));
 	}
 	printf("ne_own_record: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;

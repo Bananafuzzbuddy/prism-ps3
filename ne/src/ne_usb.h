@@ -187,6 +187,7 @@ void ne_usb_log_probes_from(u32 from);	/* ne30 */
 u32  ne_usb_nprobes(void);		/* ne30 */
 void ne_usb_log_table(const char *when);
 int  ne_usb_dev_count(void);
+int  ne_usb_pipe_depth(int pipe, u64 *obj, u32 *type, u32 *count);	/* W5f: read-only; 0 or why not (1..5) */
 ne_dev *ne_first_dev(void);
 int  ne_ctrl(ne_dev *d, u8 rt, u8 req, u16 val, u16 idx, void *buf, u16 len, int *count);
 int  ne_bulk(ne_dev *d, int in, void *buf, int len, u32 timeout_ms, int *count);
@@ -209,5 +210,7 @@ int  ne_msc_select(ne_dev *dev, int lun, int rounds);	/* 0 = a medium is ready t
 void ne_msc_forget(void);
 int  ne_msc_recover(void);
 extern u32 ne_msc_cmds, ne_msc_recovers;
+
+#include "ne_jup.h"		/* the slim's Wi-Fi chip */
 
 #endif

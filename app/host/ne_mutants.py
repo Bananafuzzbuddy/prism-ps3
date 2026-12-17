@@ -26,7 +26,7 @@ MUTANTS = [
     ("P6", "ne_cfg.c", "\treturn (int)strlen(s) <= max ? 0 : -2;", "\treturn 0;", "a carrier too long for the module, not refused"),
     ("P7", "ne_install.c", "\tif (k == NE_UNKNOWN)\n\t{\n\t\tfree(flash);", "\tif (0)\n\t{\n\t\tfree(flash);",
      "Install over a netemu that is not one Prism knows"),
-    ("P8", "launch.c", "\tif (usb && !g->exfat && sysFsStat(g->path, &st) != 0)", "\tif (0)",
+    ("P8", "launch.c", "\tif (usb && !g->exfat && ps2p_stat(g->path, NULL, NULL) != 0)", "\tif (0)",
      "a USB game no longer on the drive is mounted anyway"),
     ("P9", "ne_install.c", "\tif (k == NE_STOCK && kind_of(o, NE_BACKUP, NULL, NULL) != NE_STOCK)", "\tif (0)",
      "Install from the original keeps no copy of it (Remove has nothing to put back)"),

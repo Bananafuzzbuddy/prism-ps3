@@ -22,6 +22,7 @@
 #include "ne_install.h"
 #include "ne_prism.h"
 #include "ne_direct.h"	/* 12-03: netemu started straight from Prism */
+#include "ps2parts.h"
 #include "usbps2.h"
 #include "pspsd.h"
 #include "cardcheck.h"	/* v0.65: card_lun */
@@ -733,7 +734,7 @@ static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 		snprintf(why, why_n, "its place on the USB drive cannot be passed to netemu");
 		return -60;
 	}
-	if (usb && !g->exfat && sysFsStat(g->path, &st) != 0)
+	if (usb && !g->exfat && ps2p_stat(g->path, NULL, NULL) != 0)	/* 12-16: whole or in parts; the cfg names the whole either way */
 	{
 		snprintf(why, why_n, "it is no longer on the USB drive");
 		return -61;

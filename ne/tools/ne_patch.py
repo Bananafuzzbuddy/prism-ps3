@@ -24,7 +24,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NE = os.path.dirname(HERE)
-OUT = os.path.join(NE, "out")
+OUT = os.environ.get("NE_OUT") or os.path.join(NE, "out")   # NE_OUT: a mutant build (ne58pad)
 SW = os.environ.get("NE_SW") or os.path.dirname(os.path.dirname(NE))	# the folder holding lr/ and re/ (Sony files stay local)
 MULE_ELF = os.path.join(SW, r"re\work\ps2_netemu.elf")
 MULE_SELF = os.path.join(SW, r"dev_flash\ps2emu\ps2_netemu.self")
@@ -66,6 +66,10 @@ CALLS = [
 # ABI 5 (ne34): the footer drawer 0x26d9f8's battery label draws (ids 15/16/17/19), re_notes/netemu_ps_menu_2026-12-09.md
 PM_LABEL_SITES = [0x26DAC0, 0x26DAE4, 0x26DF60, 0x26DF88, 0x26DFC0, 0x26DFF4, 0x26E044]
 CALLS += [(s, 0x27E538, "ne_tr_pmlabel") for s in PM_LABEL_SITES]
+# ne58pad (MODULE_SPEC part C): the pad read in netemu's poll 0xBC168, `bl 0xD0BAC` at 0xBC240 (its only call). The loader's entry calls it and
+# fills the 12 pressure halfwords of a no-pressure (0x74) record. It needs no module and no cfg.
+PADREAD = 0xD0BAC
+CALLS.append((0xBC240, PADREAD, "ne_tr_padread"))
 # ABI 4 (ne17, 12-01): every `bl 0xb8f8c` (netemu's usleep) in netemu's USB code. The console's ~14 s from usbd's start
 # to the first device is hub/port sequencing with fixed 0.1-0.5 s waits (re_notes D2); the module counts each by site
 # and may shorten it (cfg usbms= / usbsite=). build checks this list against a scan of the mule ELF (USB_CODE range).
@@ -242,6 +246,21 @@ def cmd_signtest():
     print("sizes: flash self %d, re-signed %d" % (os.path.getsize(MULE_SELF), os.path.getsize(s)))
 
 
+# The Wi-Fi chip's 32 bytes are Sony's: src/ne_jup.c holds zeros, the real ones come from the stock ELF (its .data).
+SONY_COPIES = [("auth_key", 0x88A1B0, 32, "3402f029363697c4d1a4d0566043289fafb3ca0886d814d17a8551e1135ecf13")]
+
+
+def fill_sony(img, syms):
+    """module image with blanks -> the same with the stock ELF's bytes in them"""
+    d, out = mule_elf(), bytearray(img)
+    for nm, src, n, want in SONY_COPIES:
+        b, o = d[src:src + n], syms[nm] - MOD_BASE
+        check(hashlib.sha256(b).hexdigest() == want, "%s: the stock ELF has the %d bytes at %x" % (nm, n, src))
+        check(0 <= o and o + n <= len(out) and not any(out[o:o + n]), "%s: blank in the built module (at %x)" % (nm, o))
+        out[o:o + n] = b
+    return bytes(out)
+
+
 def cmd_pack(out=None):
     global OUT
     if out:
@@ -269,6 +288,7 @@ def cmd_pack(out=None):
         if h:
             code, t = struct.unpack(">QQ", raw[h - MOD_BASE:h - MOD_BASE + 16])
             check(MOD_BASE <= code < MOD_BASE + size and t == toc, "descriptor %x -> code %x toc %x" % (h, code, t))
+    raw = fill_sony(raw, syms)
     c = crc32_img(raw)
     out = bytearray(raw)
     out[16:20] = struct.pack(">I", c)
@@ -364,12 +384,12 @@ def patched_elf(hang_sites=()):
         allowed |= set(range(e.off(a), e.off(a) + 4))
     diff = [i for i in range(len(d)) if d[i] != e.d[i]]
     check(len(e.d) == len(d), "length unchanged")
-    check(all(i in allowed for i in diff), "%d bytes changed, all inside the loader / module / 7 bl / long jump / boot clear / disc deadline%s"
-          % (len(diff), " / %d hang stubs" % len(hang_sites) if hang_sites else ""))
+    check(all(i in allowed for i in diff), "%d bytes changed, all inside the loader / module / %d bl / long jump / boot clear / disc deadline%s"
+          % (len(diff), len(CALLS), " / %d hang stubs" % len(hang_sites) if hang_sites else ""))
     return bytes(e.d), entry
 
 
-def cmd_build(hang=False):
+def cmd_build(hang=False, sign_it=True):
     elf, entry = patched_elf(HANG_SITES if hang else ())
     print(("BENCH HANG BUILD: %d lv1_panic stubs are `b .`" % len(HANG_SITES) +
            ("; the shutdown call too: normal quits hang" if HANG_QUIT else "; normal quits work")) if hang else "normal build")
@@ -378,6 +398,9 @@ def cmd_build(hang=False):
     print("patched ELF sha1 %s" % sha1(elf))
     for k, v in entry.items():
         print("  %-24s %x" % (k, v))
+    if not sign_it:
+        print("--nosign: no SELF (mutant build)")
+        return
     sp = os.path.join(OUT, "ps2_netemu_ne.self")
     sign(elf, sp)
     cmd_verify(sp)
@@ -398,7 +421,7 @@ if __name__ == "__main__":
     elif c == "pack":
         cmd_pack(sys.argv[2] if len(sys.argv) > 2 else None)
     elif c == "build":
-        cmd_build("--hang" in sys.argv[2:])
+        cmd_build("--hang" in sys.argv[2:], "--nosign" not in sys.argv[2:])
     elif c == "verify":
         cmd_verify(sys.argv[2])
     else:

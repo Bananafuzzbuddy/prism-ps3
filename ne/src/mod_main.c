@@ -22,6 +22,7 @@
 #include "ne_cht.h"
 #include "ne_usl.h"
 #include "ne_usbh.h"
+#include "ne_padps.h"
 
 #define CFG_FILE	"/tmp/prism_ne.cfg"
 #define COBRA_CFG	"/tmp/cfg.bin"
@@ -45,6 +46,7 @@ static struct
 	char peek[64];		/* EE addresses whose words the live line shows (diag), e.g. 1322414,36b1e8 */
 } cfg = { 0, "", "", -1, 8000, 16, 0, 0, 0xC0A80002u, 3000, NE_UDP_PORT, 0, 0, 1, 0, "", "" };   /* ip: a placeholder (192.168.0.2); cfg ip= sets the real one */
 
+static int cfg_padps = 1;	/* netemu_pad: the PS-button fix is ON by default since ne58pad; padps=0 turns it off */
 static char cobra_iso[0x700], cobra_mnt[0x100];	/* Cobra's /tmp/cfg.bin: the mounted path (at 1), the mount mark (0x702) */
 static int carrier_bad;	/* ne18: carrier= longer than the field: never matches (dropping it would match every title) */
 static int setup_done, usb_on, limg_done, dead, busy;
@@ -211,6 +213,8 @@ static void cfg_line(char *k, char *v)
 		cfg.cht = to_int(v);
 	else if (!strcmp(k, "scan"))
 		cfg.scan = to_int(v);
+	else if (!strcmp(k, "padps"))
+		cfg_padps = to_int(v);
 	else if (!strcmp(k, "id") && strlen(v) < sizeof(cfg.id))
 		strcpy(cfg.id, v);
 	else if (!strcmp(k, "peek") && strlen(v) < sizeof(cfg.peek))
@@ -898,8 +902,16 @@ int ne_mod_init(const ne_ldr_info *info)
 
 	t_init = lr_tb();
 	ne_api_init(info);
-	if (!read_cfg() || !cfg.mode)
-		return 0;	/* loaded, but asked for nothing: every hook goes to Cobra */
+	{
+		int have_cfg = read_cfg();
+
+		/* ne58pad: the PS-button fix runs on EVERY start where the module loads: no cfg, mode off, a cfg for another title.
+		 * Only padps=0 turns it off. It writes one word of netemu's own table pointer and nothing else (ne_padps.c) */
+		if (cfg_padps)
+			ne_padps_init();
+		if (!have_cfg || !cfg.mode)
+			return 0;	/* loaded, but asked for nothing: every hook goes to Cobra */
+	}
 	/* ne18 (Prism): a cfg is for ONE title, named by carrier= (the full path Prism mounts). Any other launch
 	 * (webMAN, the XMB, a PS2 Classic) with the cfg still on the HDD: nothing at all, not even the wait caps. */
 	if (cfg.carrier[0] || carrier_bad)

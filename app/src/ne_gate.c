@@ -34,3 +34,10 @@ int ne_row(int cobra, int ne, int ship)
 		return ship ? NE_ROW_INSTALL : NE_ROW_ABSENT;
 	return NE_ROW_NONE;
 }
+
+const char *usb_ps2_note(int nonbc, int installed)
+{
+	if (!nonbc)
+		return "to keep it, not to play from";	/* main.c refuses PS2 games from a USB drive there */
+	return installed ? "" : "to play it, install PS2 netemu";
+}

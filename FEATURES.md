@@ -1,4 +1,4 @@
-# Prism: the full feature list (0.95.2)
+# Prism: the full feature list (0.96)
 
 One launcher for PS1, PS2, PS3 and PSP games on a PS3 with custom firmware (Cobra and webMAN MOD).
 
@@ -25,7 +25,7 @@ Game lists · Starting games · File and drive formats · PS2 from a card · OPL
 ## Starting games
 - PS1, PS2, PS3 and PSP games start from Prism
 - **PS3 games from USB** or the hard drive, as an ISO or a folder
-- PS3, PSP and PS1 games from the exFAT part of a card or from an exFAT USB drive (PSP from exFAT, and exFAT USB drives: not tried on a console)
+- PS3, PSP and PS1 games from the exFAT part of a card or from an exFAT USB drive (exFAT USB drives: not tried on a console)
 - Unmounts a leftover PS3 card game at start-up
 - Turns webMAN's Auto-Play off for you if it is on
 - Installs without checking your firmware number, and warns when a setup is untested
@@ -79,7 +79,10 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Mic, Chat and Game volume levels in the PS button menu, saved between games
 - USB keyboards and mice in games that support them
 - USB hubs: headset, keyboard and mouse at the same time
-- Online play over Ethernet (not Wi-Fi)
+- Online play over Ethernet or Wi-Fi (a LAN cable is used first; Wi-Fi tested on one slim)
+- **PS button with a DS4 or DualSense** in PS2 games, for the PS button menu (tested in SOCOM II and, with a DS4, Metal Gear Solid 3)
+- **DS4 buttons in PS2 games that read button pressure**, such as Metal Gear Solid 3
+- Play a copied PS2 disc: copy it in Prism, then start the copy
 
 ## PS2 online network settings
 - Online patches for Metal Gear Solid 3 Subsistence (disc 2) and Area 51 (USA, not yet played online by us), used by themselves on netemu consoles
@@ -94,6 +97,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Copies PS1, PS2 and PS3 discs, named by title
 - PS1 becomes `.bin` and `.cue`, PS2 an `.iso`, PS3 a folder
 - **Splits big PS2 games for you:** a game over 4 GB ripped or copied to a FAT32 card is split into parts automatically; to exFAT it stays one whole file
+- PS2 discs and games over 4 GB also go to a FAT32 USB drive in parts; Prism shows, starts, copies back and deletes them as one game (a disc over 4 GB straight to USB: not tried on a console)
 - Choose the destination; each device shows its free space, or why it cannot take the game
 - Continues by itself when you reinsert a disc
 - Circle stops a copy, and a stopped or failed copy leaves nothing behind
@@ -110,7 +114,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - View saves, with their spinning 3D icons
 - Copy and delete saves
 - Move a save out to a `.psu` and take it off the card, if you choose
-- Switch between cards with **L1/R1**, and reread them with **SELECT**
+- Switch between cards with **L1/R1**, and reread them with **SELECT**. Prism shows up to 8 cards
 - **START** opens the menu for new cards and renaming
 - Make new PS2 cards (identical to ones the console makes) and PS1 cards
 - Rename cards

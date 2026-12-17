@@ -4,14 +4,14 @@ Read `TERMS.md` (in the download: `0 - READ FIRST - TERMS.txt`) before you insta
 
 ## What you need
 
-- A PlayStation 3 with custom firmware that includes Cobra. Prism was made and tested on **one**
-  console, on Evilnat 4.93 with Cobra 8.5. It does not check the firmware number, so it installs and
+- A PlayStation 3 with custom firmware that includes Cobra. Prism was made and tested on **two**
+  consoles, both on Evilnat 4.93. It does not check the firmware number, so it installs and
   runs on older custom firmware too, **untested**: see "Older firmware" below.
 - webMAN MOD, the full edition (not Lite), installed and working. webMAN's Auto-Play must be off;
   if it is on, Prism's Settings screen offers "Turn webMAN's Auto-Play off" and does it for you.
 - A USB flash drive formatted FAT32.
-- To play PS2 games from the SD card slot: a CECHC or CECHE console (the early models with a card
-  reader that play PS2 discs through the PS2 emulator). On every other model Prism still lists and
+- To play PS2 games from the SD card slot: a CECHA, CECHB, CECHC or CECHE console (the early models that play
+  PS2 discs). Limited testing on CECHA / CECHB. On every other model Prism still lists and
   starts PS1, PS3 and PSP games and copies discs.
 - For PS2 games on a console that does not play PS2 discs (experimental): see "PS2 netemu" below.
 
@@ -49,8 +49,8 @@ CECH-20xx slim.
 
 You need **Evilnat 4.93** custom firmware with Cobra, and webMAN. The netemu patch fits that firmware's netemu only:
 Prism checks the netemu itself, not the firmware's name, and on anything else the Install stops with "Nothing
-changed" and writes nothing. It has been tested on **Evilnat 4.93 PEX**. For online you also need an **Ethernet
-cable** from the PS3 to your router. Wi-Fi doesn't work for PS2 online yet.
+changed" and writes nothing. It has been tested on **Evilnat 4.93 PEX**. For online, use an **Ethernet
+cable** or the PS3's own Wi-Fi. With a cable in, the cable is used. Wi-Fi was tested on one slim.
 
 **The Install writes to the console's flash (system memory).** Prism keeps the original on the hard drive first and
 checks every write, but don't turn the PS3 off while it writes. You use it at your own risk (see the terms).
@@ -88,7 +88,8 @@ PS2 games keep their network settings in one save on the memory card, called **Y
 Prism edits that save but can't create it from nothing, so make it once with the game:
 1. Start the game from **Prism's game list** (not webMAN). Put its ISO in either place:
    - **A USB stick or drive** (FAT32), folder `PS2ISO` at the top level, for example `PS2ISO\Call of Duty 3 (USA).iso`.
-     FAT32 can't hold a file of 4 GB or more, so bigger games go on the internal drive.
+     FAT32 can't hold a file of 4 GB or more. Put a bigger game on the internal drive, or let Prism copy it
+     from there to the stick: it splits the game into parts.
    - **The internal drive:** `/dev_hdd0/PS2ISO/` (copy it with webMAN's file manager or FTP).
 2. In the game's network setup, make a setting: **Ethernet**, **automatic (DHCP)**. Save it to the memory card in
    slot 1, then quit the game.
@@ -134,7 +135,7 @@ Thanks to the **SaveMGO** and **NetworkMemories** communities, who keep these ga
 
 ## Older firmware
 
-Prism has only ever been run on firmware 4.93 with Cobra 8.5. On anything else you are the first to
+We have only run Prism on firmware 4.93. On anything else you are the first to
 try it, at your own risk (see the terms).
 
 - Listing and starting PS1, PS3 and PSP games, and copying discs, do not depend on the firmware
@@ -144,6 +145,9 @@ try it, at your own risk (see the terms).
   was not tested on, Settings says "Ready, but not tested here". If a PS2 game then gives a black
   screen, hold the power button until the console turns off; nothing was written to the console's
   system memory, and "Remove the PS2 setup" in Settings takes the helper out again.
+- Two small XMB add-ons run only on 4.93: the one that wakes a Bluetooth DS4 at the XMB, and the one that puts a new or
+  renamed memory card on the XMB's list. On other firmware Prism does not load them, and takes the DS4 lines of 0.95.1
+  out of `onxmb.bat` the first time you start it. Restart the console after that.
 - On older Cobra versions Prism says "Not on this console" for PS2 games from the card and leaves
   the PS2 emulator alone.
 

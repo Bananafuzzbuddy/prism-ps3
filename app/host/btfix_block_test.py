@@ -30,10 +30,11 @@ static int sysFsStat(const char*p,sysFSStat*s){return stat(P(p),s);}
 static int sysFsUnlink(const char*p){return unlink(P(p));}
 static int sysLv2FsRename(const char*a,const char*b){return fail_ren?-1:rename(P(a),P(b));}
 enum { SU_NONE, SU_APP, SU_BENCH, SU_CONFLICT };
-static struct { int a01; } chk; static struct { int state; char line[120]; } su;
+#define FW_VSH_MODULES 493
+static struct { int a01, fw_num; } chk; static struct { int state; char line[120]; } su;
 '''
 MAIN = r'''
-int main(int c,char**v){ snprintf(root,sizeof root,"%s",v[1]); chk.a01=strchr(v[2],'a')!=0; if(strchr(v[2],'t')){fputs(block_text(),stdout);return 0;}
+int main(int c,char**v){ snprintf(root,sizeof root,"%s",v[1]); chk.a01=strchr(v[2],'a')!=0; chk.fw_num=strchr(v[2],'o')?488:strchr(v[2],'n')?492:strchr(v[2],'u')?0:493; if(strchr(v[2],'t')){fputs(block_text(),stdout);return 0;}
  fail_ren=strchr(v[2],'r')!=0; fail_wr=strchr(v[2],'w')!=0; bat_read(); classify(); int r=block_refresh(); printf("%d %d %d",su.state,r,writes); return 0; }
 '''
 NAMES = ["read_all", "write_all", "exists", "block_text", "map_full"]
@@ -43,6 +44,7 @@ def build(s, d, refresh=True):
     c = os.path.join(d, "t%d.c" % refresh); open(c, "w").write(body + MAIN); x = c[:-2]
     subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-Wno-format-truncation", "-fsanitize=address,undefined", "-o", x, c], check=True, capture_output=True); return x
 BAT, NEWF, BAK = "!dev_hdd0!onxmb.bat", "!dev_hdd0!onxmb.bat.prism_new", "!dev_hdd0!tmp!prism_onxmb_before_update.bat"
+def text_fw(x, d, fl): return subprocess.run([x, d, "t" + fl], capture_output=True, text=True, check=True).stdout
 def run(s, quiet=False):
     bad = n = 0
     with tempfile.TemporaryDirectory() as d:
@@ -57,6 +59,15 @@ def run(s, quiet=False):
               ("two blocks", old + old, "", 1, 1, -1, None), ("end before begin", "# PRISM-APP-SETUP end\n" + old.split("# PRISM-APP-SETUP end")[0], "", 1, 1, -1, None),
               ("zero byte after", a + old + "x\0y\n", "", 1, 1, -1, None), ("too big", a + old + "#" * 70000, "", 1, 1, -1, None), ("just no room", old + "#" * (60 * 1024 - len(old) - 20), "", 1, 1, -2, None),
               ("backup cannot be written", a + old, "w", 1, 1, -3, None), ("rename fails", a + old + z, "r", 1, 1, -13, None)]
+            cf = "map /dev_flash/ps2emu/ps2%semu_stage2.bin=/other\n" % ("hw" if a01 else "gx"); by = "/loadprx_ps3?prx=/dev_hdd0/game/PRSM00001/USRDIR/btfix.sprx\n"
+            for w in "onu":   # 4.88, 4.92, not readable: the lines come out, none go in (12-17)
+                T += [(w + " lines out", a + new + z, w, 1, 1, 1, a + old + z), (w + " lines out, btfix not in the package", a + new, w, 0, 1, 1, a + old), (w + " nothing to take out", a + old + z, w, 1, 1, 0, None),
+                  (w + " CRLF", (a + new + z).replace("\n", "\r\n"), w, 1, 1, 1, a.replace("\n", "\r\n") + old + z.replace("\n", "\r\n")), (w + " another tool's stage2 too", a + new + cf, w, 1, 3, 1, a + old + cf),
+                  (w + " not set up", a + z, w, 1, 0, 0, None), (w + " a line of the user's own", a + by, w, 1, 0, -1, None), (w + " two blocks", new + new, w, 1, 1, -1, None),
+                  (w + " backup cannot be written", a + new, w + "w", 1, 1, -3, None), (w + " rename fails", a + new + z, w + "r", 1, 1, -13, None)]
+                n += 1; ok = text_fw(x, d, w + a01) == old; bad += not ok
+                if not ok and not quiet: print("FAIL text on", w)
+            T += [("4.93 and another tool's stage2", a + new + cf, "", 1, 3, 0, None)]
             for name, f, fl, has, ws, wr, wf in T:
                 for q in os.listdir(d):
                     if q.startswith("!"): os.remove(os.path.join(d, q))
@@ -76,7 +87,8 @@ def run(s, quiet=False):
             if not ok and not quiet: print("FAIL text", new)
     return n, bad
 if "--mutants" in sys.argv:
-    M = [("\\n/loadprx_ps3?prx=\"", "\\n/loadprx.ps3?prx=\""), ("|| !exists(BTFIX_PRX))", ")"), ("strstr(b + 1, MARK_BEGIN) ||", ""), ("len >= BAT_MAX ||", ""), ("|| (int)strlen(bat) != len)", ")"),
+    M = [("\\n/loadprx_ps3?prx=\"", "\\n/loadprx.ps3?prx=\""), ("|| !exists(BTFIX_PRX)))", "))"), ("chk.fw_num == FW_VSH_MODULES ? ", "chk.fw_num != 488 ? "), ("chk.fw_num == FW_VSH_MODULES ? ", "chk.fw_num >= 492 ? "), ("chk.fw_num == FW_VSH_MODULES ? ", "chk.fw_num ? "),
+         ("if (chk.fw_num == FW_VSH_MODULES && (su.state", "if ((su.state"), ("\tif (chk.fw_num != FW_VSH_MODULES && !strstr(bat, \"prx=\" BTFIX_PRX))\n\t\treturn 0;\n", ""), ("chk.fw_num != FW_VSH_MODULES && !strstr", "!strstr"), ("strstr(b + 1, MARK_BEGIN) ||", ""), ("len >= BAT_MAX ||", ""), ("|| (int)strlen(bat) != len)", ")"),
          ("b ? strstr(b, MARK_END) : NULL", "strstr(bat, MARK_END)"), ("if (len - (int)(e - b) + (int)strlen(block) > BAT_MAX)\n\t\treturn -2;", ""), ("bat, block, e);\n\tif (write_all(ONXMB_OLD", "bat, block, \"\");\n\tif (write_all(ONXMB_OLD"),
          ("if (r && !exists(ONXMB))\n\t\twrite_all(ONXMB, back, len);", ""), ("&& !memcmp(b, block, strlen(block)))\n\t\treturn 0;", "&& 0)\n\t\treturn 0;"), ("\treturn -3;\n\tr = bat_write", "\t;\n\tr = bat_write")]
     for a, b in M:

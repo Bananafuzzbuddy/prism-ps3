@@ -210,10 +210,13 @@ if [ "$NE_OWN" = 1 ]; then
     # 0.94 (12-13): ne50 release, base e92af025 -> target ELF a34bdfb7 (netemu: 130/130 on that ELF). Full sha256 pinned.
     # 0.95 (12-13): ne56rel = ne50 + no start beep + the clean-room rewrite of the Cobra-derived parts + the bench log IP
     # default 192.168.0.2; base e92af025 -> target ELF 49a06da8 (netemu: 131/131). An ne50 slim's record names a34bdfb7, so it sees Update (own_stale).
-    NP="$HERE/../netemu_rel/out_ne56rel/ne56rel.nepatch"
-    NP_SHA=a7c4bc8194318108184a9baffe4adec4a9a1828c43e4a5695588ad30a63d12f2
-    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne56rel.nepatch is not the built one ($NP_SHA)"; exit 1; }
-    cp "$NP" "$B/pkg/USRDIR/setup/ne56rel.nepatch"
+    # 12-16: ne62wifi_v2 = ne56rel + Wi-Fi (a session), format NEPATCH2 (src/ne_own.c): carries no byte of Sony's, target ELF aca00501, SELF 344a56ae on the slim; gate 4 PASS (GATE4_RESULT.txt)
+    # 12-16 later: ne63pad_v2 = ne62wifi + PS button and button force for DS4 / DualSense (Bananafuzzbuddy: into 0.96), target ELF 1c745d5c; an aca00501 slim sees Update (host/ne_update.sh)
+    # 12-16 night: ne64dns_v2 = ne63pad + an unanswered DNS question over Wi-Fi is asked again (Bananafuzzbuddy: into 0.96 if the gate passes), target ELF b3b6ee8c
+    NP="$HERE/../netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch"
+    NP_SHA=a8d8777340c006cfa26305d59b8bcc0b18f1873617f194bad3087047fb1794f4
+    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne64dns.nepatch is not the built one ($NP_SHA)"; exit 1; }
+    cp "$NP" "$B/pkg/USRDIR/setup/ne64dns.nepatch"
     # 0.95.1 (12-15): the patch file is PINNED (0.95's). It came from the live lr/netemu/cheats folder before, and a bench change
     # there (Area 51, 12-14, never in any notes) got into RC1 and RC2. A new patch = a new pinned copy here, with its credit.
     # 0.95.2: + Area 51 (USA) Online, SLUS_205.95, by Adm Cristian (PS2 Online list; credited in NOTICE.md and THANKS.md)

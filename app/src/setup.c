@@ -75,7 +75,7 @@
 #define BLOCK_MAX	1024
 
 /* v0.54: made at run time (the paths depend on the model); on a CECHC / CECHE the text is the same,
- * byte for byte, as the v0.15 - v0.53 constant; 12-15: plus the three btfix lines (block_refresh) */
+ * byte for byte, as the v0.15 - v0.53 constant; 12-15: plus the three btfix lines (block_refresh), 12-17: on 4.93 only */
 static const char *block_text(void)
 {
 	static char b[BLOCK_MAX];
@@ -83,7 +83,8 @@ static const char *block_text(void)
 	snprintf(b, sizeof b, "%s: the Prism app (PRSM00001) wrote these lines; its SETTINGS page takes them out.\n"
 		"# They load Prism's PS2 helper for PS2 games from the SD card. Nothing is written to flash.\n"
 		"if exist %s\n%s%s\ndel %s\nend if\n"
-		"if exist " BTFIX_PRX "\n/loadprx_ps3?prx=" BTFIX_PRX "\nend if\n%s\n", MARK_BEGIN, DST_STAGE2, MAP_LINE, DST_STAGE2, PENDING, MARK_END);
+		"%s%s\n", MARK_BEGIN, DST_STAGE2, MAP_LINE, DST_STAGE2, PENDING,
+		chk.fw_num == FW_VSH_MODULES ? "if exist " BTFIX_PRX "\n/loadprx_ps3?prx=" BTFIX_PRX "\nend if\n" : "", MARK_END);
 	return b;
 }
 
@@ -625,9 +626,12 @@ static int block_refresh(void)
 	char *b, *e;
 	int len, r;
 
-	if (su.state != SU_APP || !exists(BTFIX_PRX))
+	if (chk.fw_num == FW_VSH_MODULES && (su.state != SU_APP || !exists(BTFIX_PRX)))
 		return 0;
 	len = bat_read();
+	/* 12-17: on any other firmware the btfix lines (0.95.1, 0.95.2) come out, whatever else is in the file */
+	if (chk.fw_num != FW_VSH_MODULES && !strstr(bat, "prx=" BTFIX_PRX))
+		return 0;
 	b = strstr(bat, MARK_BEGIN);
 	e = b ? strstr(b, MARK_END) : NULL;
 	/* not whole, two of them, cut short by the buffer, or a zero byte inside: left alone */
@@ -660,10 +664,15 @@ static int block_refresh(void)
 int setup_refresh(char *msg, int n)
 {
 	FILE *lg;
-	int done = 0, r = 0, helper = 0, carrier = 0;
+	int done = 0, r = 0, helper = 0, carrier = 0, left = 0;
 
 	msg[0] = 0;
 	r = block_refresh();
+	if (r < 0 && chk.fw_num != FW_VSH_MODULES)
+	{
+		snprintf(msg, n, "onxmb.bat still loads btfix.sprx, which is for 4.93 only. SETTINGS: Remove the PS2 setup, or take those lines out by hand.");
+		left = -1;
+	}
 	if (r)
 	{
 		lg = fopen("/dev_hdd0/tmp/prism_setup.log", "a");
@@ -676,7 +685,7 @@ int setup_refresh(char *msg, int n)
 	}
 	r = 0;
 	if (su.state != SU_APP || !su.shipped || (su.stage2 != 0 && su.carrier != 0))
-		return 0;
+		return left;
 	lg = fopen("/dev_hdd0/tmp/prism_setup.log", "a");
 	if (su.stage2 == 0)
 	{

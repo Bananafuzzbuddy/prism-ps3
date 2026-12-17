@@ -654,6 +654,44 @@ void ne_usb_log_table(const char *when)
 	}
 }
 
+/* W5f: usbd's pipe table. ctx+152 -> 64 pipe pointers (the submit core 0x83108 indexes it with the pipe id, id <= 63);
+ * pipe+72 the transfer type, pipe+88 / +96 head / tail of the pipe's outstanding list, u32 pipe+104 its entry count
+ * (enqueue 0x7ece8..0x7ed28 and 0x7ea78..0x7eab8; ClosePipe 0x835e8 walks the same list). STATIC ONLY, never measured
+ * on a console: an entry may be a transfer descriptor (several per control request), so read the count as zero / not
+ * zero and as a difference. Read-only. Both pointers are range-checked AND must lie within 1 MiB of ctx (console logs
+ * ne4..ne58: ctx's device table at 8002d780, device objects 800369c0..8003e580: one heap); nothing is loaded through a
+ * pointer that fails. Returns 0 with *obj, *type, *count set, or why not: 1 ctx, 2 the
+ * table, 3 the id, 4 an empty slot, 5 the pipe object. */
+static int same_win(u64 ctx, u64 a)
+{
+	return a + 0x100000ULL >= ctx && a < ctx + 0x100000ULL;
+}
+
+int ne_usb_pipe_depth(int pipe, u64 *obj, u32 *type, u32 *count)
+{
+	u64 ctx = *(volatile u64 *)USBD_CTX_PTR, tab, o;
+
+	*obj = 0;
+	*type = *count = 0;
+	if (!ea_ok(ctx, 160))
+		return 1;
+	tab = *(volatile u64 *)(ctx + 152);
+	*obj = tab;
+	if (!ea_ok(tab, 64 * 8) || !same_win(ctx, tab))
+		return 2;
+	if (pipe < 0 || pipe > 63)
+		return 3;
+	o = ((volatile u64 *)tab)[pipe];
+	*obj = o;
+	if (!o)
+		return 4;
+	if ((o & 7) || !ea_ok(o, 112) || !same_win(ctx, o))
+		return 5;
+	*type = *(volatile u8 *)(o + 72);
+	*count = *(volatile u32 *)(o + 104);
+	return 0;
+}
+
 u32 ne_usb_nprobes(void)
 {
 	return nprobes;
@@ -779,6 +817,8 @@ int ne_usb_register(void)
 		/* 12-09: the per-interface LDD for a USB headset whose HID interface netemu's HidUsb already holds */
 		x = ne_tb_register_extra();
 		lr_log("usb: RegisterLdd(extra prismau) -> %x\n", x);
+		if (ne_jup_wanted())
+			lr_log("usb: RegisterLdd(extra prismwl) -> %x\n", ne_jup_register_extra());
 	}
 	return r;
 }

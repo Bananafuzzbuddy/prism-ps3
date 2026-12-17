@@ -1,0 +1,66 @@
+name: Test report
+description: Tell us what console you used and what you ran, working or not.
+title: "[Test] "
+labels: ["test-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **One game or feature per report.** Reports are public. Do not attach keys, firmware files, games, saves, IP or MAC addresses or network names.
+  - type: input
+    id: model
+    attributes:
+      label: Console model
+      description: The CECH number on the sticker.
+      placeholder: "CECHA01, CECHE01, CECH-2501A"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Custom firmware and version
+      placeholder: "Evilnat 4.93"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Prism version
+      placeholder: "0.96"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game or feature tested
+      description: Include the region or disc ID if you know it. Put it in the title too.
+      placeholder: "SOCOM II (USA), or disc copy to USB"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Where did the game run from?
+      options: [Internal hard drive, USB drive, SD or other card slot, Original disc, Not a game test]
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options: [Worked, Worked with problems, Froze or crashed, Did not start]
+    validations:
+      required: true
+  - type: dropdown
+    id: extras
+    attributes:
+      label: What else did you use?
+      multiple: true
+      options: [PS2 netemu patch, OPL, DS3, DS4 by cable, DS4 by Bluetooth, DualSense, Online over LAN, Online over Wi-Fi, Cheats]
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened?
+      description: How long you played, any error code, and the steps to repeat a problem.
+    validations:
+      required: true
