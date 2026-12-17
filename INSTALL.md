@@ -172,6 +172,6 @@ In Settings choose "Remove the PS2 setup" if it is set up, and "PS2 netemu: Remo
 
 ## Support
 
-Prism is free. If it saved you some time and you want to say thanks: https://www.patreon.com/c/Bananafuzzbuddy
+Prism is free. If it saved you some time and you want to say thanks: https://buymeacoffee.com/Bananafuzzbuddy or https://www.patreon.com/c/Bananafuzzbuddy
 
 A tip is a gift. It buys no support, no features and no warranty: the terms apply either way.

@@ -188,6 +188,6 @@ Copy only discs you own, for your own use, where your law allows it.
 ## Support
 
 Prism is free. If it saved you some time and you want to say thanks, you can send a
-tip here: https://www.patreon.com/c/Bananafuzzbuddy
+tip here: https://buymeacoffee.com/Bananafuzzbuddy or https://www.patreon.com/c/Bananafuzzbuddy
 
 A tip is a gift. It buys no support, no features and no warranty: the [terms](TERMS.md) apply either way.
