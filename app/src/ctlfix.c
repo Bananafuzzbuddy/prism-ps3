@@ -117,7 +117,7 @@ void ctlfix_refresh(void)
 	state = CF_OFF;
 	if (!in.gx)
 		return;
-	in.fw493 = chk.fw_num == 493;
+	in.fw493 = (chk.fw_mods & FW_CTLFIX) != 0;	/* 12-19: a vsh.self row the module has compiled in (fwrow.h), not a version number; the field keeps its name */
 	in.fixc = fixc();
 	in.request = there(CTLFIX_REQ);
 	n = slurp(CTLFIX_MARK, t, sizeof t - 1);

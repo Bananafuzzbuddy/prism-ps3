@@ -358,3 +358,22 @@ NE_ENTRY(int, ne_tr_cdvd_read, (int fd, u64 lba, void *buf, u64 size))
 {
 	return ((f_rd)VIA(NE_H_CDVD_READ))(fd, lba, buf, size);
 }
+
+/* ne65bt (MODULE_SPEC B2a): netemu's pad bring-up calls this at site 0xBAAA0 instead of `bl 0xBB6B8` (the register-the-PS3's-pads loop). The body is in
+ * the module IMAGE (src/ne_btpad.c, header field btp): it uses no .data / .bss, so it can run before load() on this thread. The loader only checks the
+ * header as load() does (not the CRC: load() does that) and calls it with the pad file's buffer in its bss. Every other case: the stock call. Exactly one
+ * stock call on every path. This touches neither S->state, info nor anything ensure() uses: another thread may be inside load() right now. */
+static u8 pd_buf[NE_BTP_BUF] __attribute__((aligned(8)));
+static const ne_fdesc d_btsetup = { NE_BT_SETUP, NE_TOC };
+typedef u64 (*f_btp)(u64, u8 *, volatile ne_slots *);
+
+NE_ENTRY(u64, ne_tr_padreg, (u64 obj))
+{
+	const ne_mod_hdr *h = (const ne_mod_hdr *)NE_MOD_BASE;
+	u64 size = h->size, d = h->btp;
+
+	if (h->magic == NE_MOD_MAGIC && h->abi == NE_ABI && size >= sizeof(ne_mod_hdr) && size <= NE_MOD_MAX && (d & 7) == 0 &&
+		d >= NE_MOD_BASE && d <= NE_MOD_BASE + size - 16 && *(const u64 *)d >= NE_MOD_BASE && *(const u64 *)d < NE_MOD_BASE + size)
+		return ((f_btp)(void *)d)(obj, pd_buf, S);
+	return ((u64 (*)(u64))(void *)&d_btsetup)(obj);
+}

@@ -1297,6 +1297,21 @@ void text_centre(int f, int cx, int y, int track, col_t c, const char *s)
 	part_out(in);
 }
 
+/* 0.97 test 2 (Bananafuzzbuddy 12-17: card names too long for the tab or row are cut off): marquee.h */
+void marquee(int f, int x, int y, int w, int track, col_t c, const char *s, unsigned t)
+{
+	int over = text_w(f, s, track) - w;
+
+	if (over <= 0)
+	{
+		text_ex(f, x, y, 1.0f, track, c, s);
+		return;
+	}
+	scissor((float)x, (float)(x + w), (float)(y - 6), (float)(y + font_h(f) + 8));
+	text_ex(f, x - marquee_off(over, t), y, 1.0f, track, c, s);
+	scissor_reset();
+}
+
 void fit(char *out, unsigned n, int f, const char *s, int w)
 {
 	int in = part_in(UI_P_TEXT);

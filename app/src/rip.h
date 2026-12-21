@@ -11,4 +11,7 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 /* v0.30: a PSP game on the SD card runs from a copy on the hard disk; 0 = path holds the copy's
  * path (made now, or kept from before), else msg says why not (-9 = the player stopped it) */
 int psp_card_copy(unsigned (*pad)(void), const game_t *g, char *path, int path_n, char *msg, int msg_n);
+/* 0.97 test 9b: Play from disc: the PS2 disc to /dev_hdd0/PS2ISO (no question; not again if it is there). 0 = path
+ * holds the image; else msg says why not */
+int rip_play_disc(unsigned (*pad)(void), char *path, int path_n, char *msg, int msg_n);
 #endif

@@ -20,7 +20,7 @@ B="$HOME/prism_app_host/vmcnew_test"          # on the Linux side: file names ke
 REF_SHA=97d88855752c4d2c55d86816cd6fa50b58c0d0262b6a00c5da8658d394b6b64f
 REF_STAMP=002e20090606e907
 mkdir -p "$B"
-gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmcnew_test.c" "$S/vmc.c" "$S/vmcw.c" "${VMCNEW:-$S/vmcnew.c}" -lm -o "$B/t" || { echo "BUILD-BROKEN"; exit 99; }
+gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmcnew_test.c" "$S/vmc.c" "$S/vmcbank.c" "$S/vmcw.c" "${VMCNEW:-$S/vmcnew.c}" -lm -o "$B/t" || { echo "BUILD-BROKEN"; exit 99; }
 T="$B/t"
 rm -rf "$W" "$B/d"; mkdir -p "$W/bak" "$B/d"
 fail=0

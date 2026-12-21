@@ -12,7 +12,7 @@ rm -rf "$B"; mkdir -p "$B"
 one() {   # $1 = tag, $2 = vmcw.c, $3 = extra source ("" or the old writer's stand-ins for the .psu calls)
     local W="$B/$1"
     mkdir -p "$W/bak"
-    gcc -O1 -w -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "$2" ${3:+"$3"} -lm -o "$B/vmc_test_$1" || exit 2
+    gcc -O1 -w -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "$S/vmcbank.c" "$2" ${3:+"$3"} -lm -o "$B/vmc_test_$1" || exit 2
     cp "$SRC/OPL.VM2" "$W/OPL.VM2"; cp "$SRC/Internal Memory Card ps2.VM2" "$W/INT.VM2"; cp "$SRC/_NEW_0600324400893446.VM2" "$W/NEW.VM2"
     local T="$B/vmc_test_$1"
     run() { "$T" "$W/bak" "$@" > /dev/null 2>&1; echo "$? $*" | sed "s#$W/##g" >> "$W/log.txt"; }

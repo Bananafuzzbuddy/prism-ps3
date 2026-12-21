@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 S="$HERE/../src"
 B="$HOME/prism_app_host/netcnf_card"
 mkdir -p "$B"
-gcc -O1 -g -Wall -Wno-unused-function -fsanitize=address,undefined -I"$HERE/stub" -I"$S" "$HERE/netcnf_card_test.c" "$S/netcnf.c" "$S/vmc.c" "$S/vmcw.c" "$S/vmcnew.c" -lm -o "$B/t" || exit 2
+gcc -O1 -g -Wall -Wno-unused-function -fsanitize=address,undefined -I"$HERE/stub" -I"$S" "$HERE/netcnf_card_test.c" "$S/netcnf.c" "$S/vmc.c" "$S/vmcbank.c" "$S/vmcw.c" "$S/vmcnew.c" -lm -o "$B/t" || exit 2
 rm -rf "$W"; mkdir -p "$W/bak"
 cp "$CARD" "$W/INT.VM2"; cp "$CARD" "$W/ORIG.VM2"
 C="$W/INT.VM2"; fail=0

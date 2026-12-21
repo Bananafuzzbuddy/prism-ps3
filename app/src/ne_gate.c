@@ -10,7 +10,7 @@ int ne_route(int family, int installed, int kind, int where, const char **why)
 		return NE_ROUTE_NATIVE;		/* BC and unknown models: 0.87 */
 	if (kind > 2)
 		return NE_ROUTE_NATIVE;		/* the drive's disc (4), a disc shortcut (5), OPL (6): 0.87's answers */
-	if (where != 2 && (where < 3 || where > 10))
+	if (where != 2 && where != 14 && (where < 3 || where > 10))	/* 0.97 test 9: 14 = WHERE_NET, streamed by the module */
 		return NE_ROUTE_NATIVE;		/* a card (0, 1, 12, 13) or the drive (11): 0.87's answer, no PS2 hardware */
 	if (!installed)
 	{

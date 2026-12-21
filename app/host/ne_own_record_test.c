@@ -61,7 +61,7 @@ int main(int argc, char **argv)
 			fclose(f);
 		ok("ne64dns.nepatch: a good patch", n > 0 && !ne_own_patch_target_hex(big, n, hx));
 		printf("     target ELF sha1 %s\n", hx);
-		ok("ne64dns.nepatch: target b3b6ee8c", !strncmp(hx, "b3b6ee8c", 8));
+		ok("ne72hs.nepatch: target 88b6a509", !strncmp(hx, "88b6a509", 8));
 	}
 	printf("ne_own_record: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;

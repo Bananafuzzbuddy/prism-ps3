@@ -17,7 +17,7 @@ W="${2:-/path/to/prism_psu_test}"      # on the Windows side: mymcplus.exe must 
 B="$HOME/prism_app_host/psu_test"
 MP="$(dirname "$M")/python.exe"
 mkdir -p "$B"
-gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "${VMCW:-$S/vmcw.c}" -lm -o "$B/vmc_test" || exit 2
+gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "$S/vmcbank.c" "${VMCW:-$S/vmcw.c}" -lm -o "$B/vmc_test" || exit 2
 T="$B/vmc_test"
 rm -rf "$W"; mkdir -p "$W/bak" "$W/orig" "$W/psu" "$W/mpsu"
 cp "$SRC/OPL.VM2" "$W/orig/OPL.VM2"; cp "$SRC/Internal Memory Card ps2.VM2" "$W/orig/INT.VM2"; cp "$SRC/_NEW_0600324400893446.VM2" "$W/orig/NEW.VM2"

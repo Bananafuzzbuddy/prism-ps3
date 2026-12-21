@@ -19,13 +19,18 @@ typedef struct
 	const char *mounted;	/* the full path Prism mounts: NE_CARRIER (usb) or the ISO (hdd) */
 	const char *serial;	/* SYSTEM.CNF's ("SLUS_212.43"), for the patch file's section; "" or NULL = none */
 	int online;		/* the PS2 network adapter (smap=1 dma=1) */
+	const char *ns_keys;	/* Network source (lr/netsrv/app_ns): the module's ns= nsfile= nsip= lines (nsrc_cfg_keys), or NULL.
+				   Set: served from ps3netsrv through NE_CARRIER: mode=iso, no iso= and no wait= (no USB device) */
+	int usbhs;		/* 0.97 test 13 (lr/netemu_usbhs/uhs1/SHIP_PLAN.md): Settings' "PS2 USB 2.0 speed": usbhs=2, for a usb
+				   game ONLY (Bananafuzzbuddy's G8 rule); an HDD or network game never gets it */
 } ne_launch_t;
 
 /* The cfg text for one start into out (NUL-terminated). Returns its length (0.94: every start gets a cfg;
  * an HDD game with online off gets mode=net without smap / dma, for the PS2's USB port); or a refusal, nothing written that could be used:
  *   -1 the text would not fit in n or in NE_CFG_MAX
  *   -2 a path longer than NE_PATH_MAX (the module would drop it)
- *   -3 bad input: a missing path, a usb game without dev_path, a line break in a path
+ *   -3 bad input: a missing path, a usb game without dev_path, a line break in a path, ns_keys with usb set or not three
+ *      "ns=" "nsfile=" "nsip=" lines
  * A serial the module could not take (not letters, digits, '_' '.' '-', or over 15) is left out, not refused. */
 int ne_cfg_text(char *out, int n, const ne_launch_t *l);
 

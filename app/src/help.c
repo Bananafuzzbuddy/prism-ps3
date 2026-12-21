@@ -105,6 +105,23 @@ static const topic_t topics[] = {
 	  ".psu files are what uLaunchELF on a PS2 and the PC tools for PCSX2 use, so a save can go to a "
 	  "real PS2, to a PC, or to another PS3 with Prism.\n"
 	  "Before a memory card is changed, Prism keeps a copy of it in /dev_hdd0/tmp/prism_vmc_bak." },
+	/* 0.97 test */
+#ifdef PRISM_NO_CARD32
+	{ "Memory cards: deleting a card",
+	  "The Memory Card screen shows every card on the hard disk. START opens the card menu.\n"
+	  "Delete this card asks twice, then moves the card file to /dev_hdd0/tmp/prism_vmc_bak. A card the PS2 settings "
+	  "have in a slot, and PRISM_PS1_1, are not deleted." },
+#else
+	{ "Memory cards: 32 MB cards, deleting a card",
+	  "The Memory Card screen shows every card on the hard disk. START opens the card menu.\n"
+	  "New 32 MB PS2 card makes four ordinary 8 MB cards, NAME (1 of 4) to NAME (4 of 4). Prism shows them as one card; "
+	  "L2 and R2 go between its parts. The XMB shows them as four cards.\n"
+	  "A game sees one part at a time. When a 32 MB card is there, Prism asks at each PS2 start which part the game "
+	  "should see, starting on the part it had last time, or the part with the game's newest save. "
+	  "The XMB's card is always one of the choices. A start through the XMB uses the XMB's card.\n"
+	  "Delete this card asks twice, then moves the card file to /dev_hdd0/tmp/prism_vmc_bak. A card the PS2 settings "
+	  "have in a slot, and PRISM_PS1_1, are not deleted." },
+#endif
 	{ "PSP games in PPSSPP",
 	  "PPSSPP PS3 is another PSP emulator, made by other people, that some games run better in. It is "
 	  "not part of Prism: install it yourself if you want it.\n"
@@ -121,7 +138,10 @@ static const topic_t topics[] = {
 	  "Games started in OPL save to the console's own PS2 memory cards. OPL never writes to the card.\n"
 	  "Quitting OPL or a game goes back to the XMB.\n"
 	  "OPL's GSM (video modes) does not work on a CECHC / CECHE: 480p freezes games. Leave it off.\n"
-	  "Bluetooth DS4 in OPL is new on a CECHA / CECHB and little tested. Please report how it goes." },
+	  "Bluetooth pad support (Settings; called Bluetooth DS4 in OPL before 0.97) works in OPL games on CECHA / B / C / E. It is new on a CECHA / CECHB and limited tested. Please report how it goes.\n"
+	  "Bluetooth pads in PS2 games under netemu (CECHG and later, slim, super slim): Settings, Bluetooth pad support, with the "
+	  "PS2 netemu installed. A DS4 or DualSense paired with this PS3 then works in PS2 games without a cable, started from Prism, "
+	  "webMAN or the XMB. After pairing a new pad, start Prism once. Limited tested on one PS3 slim." },
 	{ "The picture is wrong, or Prism closes by itself",
 	  "Prism draws with the console's graphics chip. If the screen stays black or looks broken, quit "
 	  "to the XMB and start Prism again while holding L1 and R1: it then draws the old, slower way.\n"

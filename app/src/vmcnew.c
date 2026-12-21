@@ -38,6 +38,7 @@
 #include <unistd.h>
 #endif
 #include "vmc.h"
+#include "vmcbank.h"	/* 0.97 test */
 
 #define PG	512
 #define RAWPG	528		/* a page and its 16 spare bytes */
@@ -397,5 +398,110 @@ int vmc_rename(const char *dir, const char *old_file, const char *new_name, char
 		snprintf(why, why_n, "the system did not rename the file");
 		return -6;
 	}
+	return 0;
+}
+
+/* ---- 0.97 test (Bananafuzzbuddy 12-17, through the manager) ---- */
+
+/* (vmcbank.h) */
+int vmc_bank_base_ok(const char *base, char *why, int why_n)
+{
+	char full[VMC_NAME_MAX + 16];
+
+	if (strlen(base) > VMC_BANK_BASE_MAX)
+	{
+		snprintf(why, (size_t)why_n, "a 32 MB card's name has %d characters at most", VMC_BANK_BASE_MAX);
+		return -1;
+	}
+	if (vmc_bank_part(base, NULL, 0))
+	{
+		snprintf(why, (size_t)why_n, "the name cannot end like a part's name");
+		return -2;
+	}
+	vmc_bank_name(base, 1, full, sizeof full);
+	return vmc_name_ok(full, why, why_n) ? -3 : 0;
+}
+
+/* a new 32 MB card: four new, empty, ordinary 8 MB cards "<base> (1 of 4)" .. "(4 of 4)". Nothing is overwritten or
+ * resized: every name must be free first, and if a part cannot be made the parts made by THIS call (new and empty)
+ * are taken away again. 0 = all four made */
+int vmc_new_bank(const char *dir, const char *base, unsigned long long unix_s, char *why, int why_n)
+{
+	char nm[VMC_NAME_MAX + 16], path[300];
+	int k, t;
+
+	if (vmc_bank_base_ok(base, why, why_n))
+		return -1;
+	for (k = 1; k <= VMC_BANKS; k++)
+	{
+		vmc_bank_name(base, k, nm, sizeof nm);
+		t = name_taken(dir, nm, NULL);
+		if (t)
+		{
+			snprintf(why, why_n, t < 0 ? "the memory card folder cannot be read" : "a card called %s is already there", nm);
+			return -2;
+		}
+	}
+	for (k = 1; k <= VMC_BANKS; k++)
+	{
+		vmc_bank_name(base, k, nm, sizeof nm);
+		if (vmc_new(dir, nm, 0, unix_s, why, why_n))
+		{
+			while (--k >= 1)
+			{
+				vmc_bank_name(base, k, nm, sizeof nm);
+				snprintf(path, sizeof path, "%s/%s.VM2", dir, nm);
+				drop_file(path);
+			}
+			return -3;
+		}
+	}
+	return 0;
+}
+
+/* "delete" a card: its file is MOVED (one rename, the bytes untouched) to bak/<file>.deleted, or .deleted2 .. 99 when
+ * that is taken: it can be moved back by hand. 0 = done; else why[] and the card is where it was */
+int vmc_delete_card(const char *dir, const char *file, const char *bak, char *kept, int kept_n, char *why, int why_n)
+{
+	size_t l = strlen(file);
+	char from[300], to[340];
+	int k;
+
+	if (l < 5 || (strcasecmp(file + l - 4, ".VM2") && strcasecmp(file + l - 4, ".VM1")) || strchr(file, '/'))
+	{
+		snprintf(why, why_n, "that is not a card file");
+		return -1;
+	}
+	snprintf(from, sizeof from, "%s/%s", dir, file);
+	if (!exists(from))
+	{
+		snprintf(why, why_n, "the card file is not there any more");
+		return -2;
+	}
+#ifdef __PPU__
+	sysFsMkdir(bak, 0777);
+#else
+	mkdir(bak, 0777);
+#endif
+	for (k = 1; k < 100; k++)
+	{
+		if (k == 1)
+			snprintf(to, sizeof to, "%s/%s.deleted", bak, file);
+		else
+			snprintf(to, sizeof to, "%s/%s.deleted%d", bak, file, k);
+		if (!exists(to))
+			break;
+	}
+	if (k == 100)
+	{
+		snprintf(why, why_n, "the backup folder holds 99 deleted copies of this card already");
+		return -3;
+	}
+	if (move_file(from, to) != 0 || exists(from) || !exists(to))
+	{
+		snprintf(why, why_n, "the system did not move the file");
+		return -4;
+	}
+	snprintf(kept, kept_n, "%s", to);
 	return 0;
 }

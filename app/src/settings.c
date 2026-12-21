@@ -18,17 +18,39 @@
 #include "version.h"
 #include "opl.h"		/* 0.95: opl_emu (the Bluetooth DS4 row) */
 #include "opl_bt.h"
+#include "bt_pads_ps3.h"	/* 0.97 RC2: Bluetooth pads under netemu */
 #include "ctlfix.h"	/* 12-15: the false DS4 records */
 #include "xmb_face.h"	/* 12-04: Prism's face over the XMB at start-up (lr/vshplug mod39) */
+#include "usbhs.h"
+#include "netgames.h"	/* 0.97 test 9: Network games */
 
 /* v0.36: "Start Prism with the console" removed (Bananafuzzbuddy, 11-23: no better start-up method exists) */
 /* v0.46: Help first (the row the screen opens on) */
 /* v0.55: the card's PS2 games in webMAN's list, right under the setup it needs; v0.57: Game covers */
 /* v0.61: the PSP launcher games start with (launch.c psp_launcher_*) */
 /* v0.80: ACT_PPSD, whether PPSSPP starts the game at once (launch.h PPS_BOOT_FILE) or opens its own list */
-enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_NAMES, ACT_XMB, ACT_XMB_AUTO, ACT_XMB_COMBO, ACT_BT, ACT_CTLFIX, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* 0.95: ACT_BT */	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
+enum { ACT_HELP, ACT_SETUP, ACT_WMSC, ACT_COVERS, ACT_PSPL, ACT_PPSD, ACT_SOUND, ACT_BG, ACT_NETG, ACT_USBHS, ACT_NAMES, ACT_XMB, ACT_XMB_AUTO, ACT_XMB_COMBO, ACT_BT, ACT_CTLFIX, ACT_RECHECK, ACT_PROBE, ACT_WMFIX, N_ACT };	/* 0.95: ACT_BT */	/* v0.73: ACT_SOUND; 1.00: ACT_NAMES; 12-04: ACT_XMB */
 
 static int st_covers;	/* v0.57: the Game covers page is up (covers.c) */
+
+/* 0.97 test 9: the Network games row: the server in netgames.txt, read again every 2 s at most (not every frame) */
+static const char *netg_row(void)
+{
+	static char b[96];
+	static int age;
+	ng_cfg c;
+	int r;
+
+	if (b[0] && age++ < 120)
+		return b;
+	age = 0;
+	r = ng_load(&c);
+	if (r == 1)
+		snprintf(b, sizeof b, "Network games: %s (X: test)", c.server);
+	else
+		snprintf(b, sizeof b, r < 0 ? "Network games: netgames.txt cannot be used" : "Network games: not set up");
+	return b;
+}
 
 /* v0.49: the last row is there only while webMAN's Auto-Play is on */
 static int n_act(void)
@@ -57,6 +79,7 @@ static int pl_have, pl_now;
 static int pp_build, pp_on;	/* v0.80: the installed PPSSPP's build, and the start-it-outright setting */
 static int ne_on, ne_ship;	/* Prism on non-BC consoles: the PS2 online switch; this Prism carries its netemu */
 static int bt_on, bt_can;	/* 0.95: the Bluetooth DS4 setting; 0.95.2: this console runs gxemu or hwemu (CECHA / B / C / E) */
+static int btp_on;		/* 0.97 RC2: Bluetooth pads under netemu (bt_pads_ps3.h) */
 static unsigned pl_at;
 
 static void pl_refresh(void)
@@ -67,6 +90,7 @@ static void pl_refresh(void)
 	pp_on = ppsspp_direct_on();
 	bt_on = opl_bt_on();
 	bt_can = opl_emu() != OPL_NONE;
+	btp_on = chk.nonbc && bt_pads_on();
 	if (chk.nonbc)
 	{
 		ne_on = ne_online_on();
@@ -78,7 +102,7 @@ static void pl_refresh(void)
 unsigned settings_nav_sig(void)	/* v0.72: screens.h */
 {
 	return (unsigned)st_cask * 40503u + (unsigned)(st_sel * 64 + st_ask * 8 + st_yes * 4 + st_help * 2 + st_covers) + help_nav_sig() * 1024u + (unsigned)pl_now * 65536u
-		+ (unsigned)bt_on * 262144u	/* 0.95 */
+		+ (unsigned)(bt_on | btp_on) * 262144u	/* 0.95; 0.97 RC2 */
 		+ (unsigned)menu_sounds_on() * 524288u + (unsigned)pp_on * 1048576u + (unsigned)ui_names_clean * 2097152u
 		+ (unsigned)(chk.nonbc && chk.ne == NE_INSTALLED) * 4194304u + (unsigned)(chk.nonbc && ne_on) * 8388608u
 		+ (unsigned)(chk.nonbc && chk.ne == NE_OLDER) * 16777216u
@@ -281,7 +305,7 @@ void settings_draw(void)
 	top_bar("SETTINGS");
 	top_right("PRISM ", DIM, APP_VERSION, FAINT);
 
-	text_ex(F_SMALL, LEFT, 82, 1.0f, 3, FAINT, "THIS CONSOLE");
+	text_ex(F_SMALL, LEFT, 82, 1.0f, 1, FAINT, "THIS CONSOLE");	/* 0.97 test 7 */
 	row(102, "Model", model_text(chk.model), INK);
 	snprintf(ln, sizeof ln, "%s  " DOT "  %s", chk.fw, chk.cobra ? (chk.cobra_bcd == 0x0850 ? "Cobra 8.5" : "Cobra (other)") : "no Cobra");
 	row(120, "Firmware", ln, INK);
@@ -291,7 +315,7 @@ void settings_draw(void)
 		chk.wm && chk.wm_autoplay != 1 && chk.wm_req != 0 ? INK : AMBER);
 	row(156, "PS2 emulator", chk.emu > 0 ? "matches Prism" : chk.emu == 0 ? "a different one" : "missing", chk.emu > 0 ? INK : AMBER);
 
-	text_ex(F_SMALL, LEFT, 186, 1.0f, 3, FAINT, chk.nonbc ? "PS2 GAMES (NETEMU)" : "PS2 GAMES FROM THE SD CARD");
+	text_ex(F_SMALL, LEFT, 186, 1.0f, 1, FAINT, chk.nonbc ? "PS2 GAMES (NETEMU)" : "PS2 GAMES FROM THE SD CARD");
 	ps2 = ps2_state(&c, det, sizeof det);
 	text(F_BODY, LEFT, 204, c, ps2);
 	two_lines(F_SMALL, LEFT, 228, 290, DIM, det);
@@ -341,8 +365,11 @@ void settings_draw(void)
 			: i == ACT_WMSC ? (chk.nonbc ? (ne_on ? "PS2 online: on" : "PS2 online: off") : "Put PS2 games in webMAN's list")
 			: i == ACT_COVERS ? "Game covers"
 			: i == ACT_SOUND ? (menu_sounds_on() ? "Menu sounds: on" : "Menu sounds: off")
-			: i == ACT_BT ? (!bt_can ? "Bluetooth DS4 in OPL (experimental): CECHA / B / C / E only"
-				: bt_on ? "Bluetooth DS4 in OPL (experimental): on" : "Bluetooth DS4 in OPL (experimental): off")
+			: i == ACT_BG ? (ui_bg_lively() ? "Background: lively" : "Background: calm")	/* 0.97 test 7 */
+			: i == ACT_NETG ? netg_row()	/* 0.97 test 9 */
+			: i == ACT_USBHS ? (usbhs_on() ? "PS2 USB 2.0 speed (experimental): on" : "PS2 USB 2.0 speed (experimental): off")
+			: i == ACT_BT ? (!bt_can ? (chk.nonbc ? (btp_on ? "Bluetooth pad support: on" : "Bluetooth pad support: off") : "Bluetooth pad support: CECHA / B / C / E only")
+				: bt_on ? "Bluetooth pad support: on" : "Bluetooth pad support: off")
 			: i == ACT_CTLFIX ? (ctlfix_now() == CF_OFF ? "Repair a DS4 at the XMB: CECHA / B / C / E only" : ctlfix_now() == CF_NONE ? "Repair a DS4 at the XMB: not needed"
 				: ctlfix_now() == CF_LEAVE || ctlfix_now() == CF_RESTART ? "Repair a DS4 at the XMB: restart the PS3" : "Repair a DS4 at the XMB")
 			: i == ACT_NAMES ? (ui_names_clean ? "Game names: clean (no IDs, no [SDCARD])" : "Game names: as on the card")
@@ -361,7 +388,9 @@ void settings_draw(void)
 			&& (i != ACT_WMSC || (chk.nonbc ? chk.ne == NE_INSTALLED : (su.state == SU_APP || su.state == SU_BENCH)))
 			&& (i != ACT_PSPL || (pl_have & (pl_have - 1)) != 0)	/* v0.69: two or more to choose from */
 			&& (i != ACT_PPSD || (pl_have & PSPL_PPSSPP))		/* v0.80 */
-			&& (i != ACT_BT || bt_can)				/* 0.95 */
+			&& (i != ACT_BT || bt_can || (chk.nonbc && (chk.ne == NE_INSTALLED || btp_on)))	/* 0.95; 0.97 RC2: netemu's module reads the pad file; RC3: Off always reachable */
+			&& (i != ACT_NETG || chk.nonbc)				/* 0.97 test 9: streamed under netemu only */
+			&& (i != ACT_USBHS || (chk.nonbc && chk.ne == NE_INSTALLED))	/* 0.97 test 13: netemu's module reads it */
 			&& (i != ACT_CTLFIX || (ctlfix_now() != CF_OFF && ctlfix_now() != CF_NONE))	/* 12-15 */
 			&& ((i != ACT_XMB_AUTO && i != ACT_XMB_COMBO) || xmb_face_on())
 			&& (i != ACT_XMB || xmb_face_on() || xmb_face_gate() != XG_WEBMAN);	/* 12-04: Off is always usable; On needs webMAN */
@@ -388,7 +417,7 @@ void settings_draw(void)
 	}
 
 	x = 360;
-	text_ex(F_SMALL, x, 82, 1.0f, 3, FAINT, "STORAGE");
+	text_ex(F_SMALL, x, 82, 1.0f, 1, FAINT, "STORAGE");
 	for (i = 0, y = 102; i < n_dev_space && y < 250; i++, y += 18)
 	{
 		char t[40];
@@ -397,7 +426,7 @@ void settings_draw(void)
 		size_txt(t, sizeof t, dev_space[i].free);
 		text(F_SMALL, RIGHT - text_w(F_SMALL, t, 0), y, INK, t);
 	}
-	text_ex(F_SMALL, x, 278, 1.0f, 3, FAINT, "ABOUT");
+	text_ex(F_SMALL, x, 278, 1.0f, 1, FAINT, "ABOUT");
 	text(F_SMALL, x, 298, DIM, "Prism, for PlayStation games on a PS3.");
 	text(F_SMALL, x, 316, DIM, "Logs: /dev_hdd0/tmp/prism_*.log");
 	text(F_SMALL, x, 334, DIM, "No Sony artwork, logos or sounds.");
@@ -466,7 +495,7 @@ void settings_draw(void)
 		if (warn)
 		{
 			/* XMB_WARN_LINE, in four lines */
-			text_centre(F_SMALL, 320, 160, 0, AMBER, "Only tested on 4.93 CEX Cobra 8.5 (Evilnat). On other system");
+			text_centre(F_SMALL, 320, 160, 0, AMBER, "Only tested on 4.93 PEX Cobra 8.5 (Evilnat). On other system");
 			text_centre(F_SMALL, 320, 177, 0, AMBER, "software it may freeze the XMB at start-up. If that happens,");
 			text_centre(F_SMALL, 320, 194, 0, AMBER, "restart; if it happens again, hold L1 while signing in, then");
 			text_centre(F_SMALL, 320, 211, 0, AMBER, "turn it off here.");
@@ -670,8 +699,23 @@ int settings_pad(unsigned pressed)
 			 * console's own pairing, and again at every OPL start (opl.c pick) */
 			int k;
 
-			if (!bt_can)
-				ui_say("Bluetooth DS4 in OPL works on CECHA / B / C / E consoles only.");
+			if (!bt_can && chk.nonbc && btp_on)
+				ui_say(bt_pads_set(0) == 0 ? "Off. A DS4 or DualSense works in PS2 games by USB cable only."
+					: "Could not delete the pad file. Nothing else changed.");
+			else if (!bt_can && chk.nonbc && chk.ne != NE_INSTALLED)
+				ui_say("Bluetooth pad support needs the PS2 netemu: install or update it first (PS2 netemu row).");
+			else if (!bt_can && chk.nonbc)
+			{
+				/* 0.97 RC2: the pad file from this console's own pairing (bt_pads.h); again at every Prism start (main.c) */
+				const int p = bt_pads_set(1);
+
+				ui_say(p > 0 ? "On. A DS4 or DualSense paired with this PS3 works in PS2 games without a cable. After pairing a new pad, start Prism once."
+					: p == 0 ? "On, but no DS4 or DualSense is paired with this PS3 yet. Pair it with a USB cable at the XMB, then start Prism again."
+					: p == -3 ? "Could not save the setting."
+					: "On, but this PS3's Bluetooth pairing could not be read. Prism tries again at its next start.");
+			}
+			else if (!bt_can)
+				ui_say("Bluetooth pad support works in OPL games on CECHA / B / C / E consoles only.");
 			else if (bt_on)
 				ui_say(opl_bt_set(0) == 0 ? (OPL_BT_HAS_PB ? "Off. A DS4 in OPL games works by USB cable only."
 					: "Off. OPL games use the normal helper (with the PS button menu).") : "Could not save the setting.");
@@ -682,10 +726,10 @@ int settings_pad(unsigned pressed)
 			else if (opl_bt_set(1) != 0)
 				ui_say("Could not save the setting.");
 			else if (chk.a01)
-				ui_say("On (experimental, new on this PS3). A paired DS4 works in OPL games; press PS after the game is up.");
+				ui_say("On (new on this PS3). A paired DS4 works in OPL games; press PS after the game is up.");
 			else
-				ui_say(OPL_BT_HAS_PB ? "On (experimental). In OPL games a paired DS4 works over Bluetooth; press PS after the game is up."
-					: "On (experimental). In OPL games a paired DS4 works over Bluetooth. The PS button menu is off while this is on.");
+				ui_say(OPL_BT_HAS_PB ? "On. In OPL games a paired DS4 works over Bluetooth; press PS after the game is up."
+					: "On. In OPL games a paired DS4 works over Bluetooth. The PS button menu is off while this is on.");
 			pl_refresh();
 			return DO_NOTHING;
 		}
@@ -709,6 +753,43 @@ int settings_pad(unsigned pressed)
 
 			if (menu_sounds_set(on) == 0)
 				ui_say(on ? "Menu sounds are on." : "Menu sounds are off. The opening keeps its sound.");
+			else
+				ui_say("Could not save the setting: it holds until Prism closes.");
+			return DO_NOTHING;
+		}
+		if (st_sel == ACT_NETG)
+		{
+			/* 0.97 test 9: Network games: test the server in netgames.txt (lists its folders, counts the games) */
+			char m[300];
+
+			if (!chk.nonbc)
+				ui_say("Network games play under netemu: PS3 models without PS2 hardware only.");
+			else
+			{
+				ng_test(m, sizeof m);
+				ui_say(m);
+			}
+			return DO_NOTHING;
+		}
+		if (st_sel == ACT_USBHS)
+		{
+			/* 0.97 test 13 (usbhs.h): default off */
+			int on = !usbhs_on();
+
+			if (usbhs_set(on) == 0)
+				ui_say(on ? "PS2 USB 2.0 speed: on, for PS2 games started from a USB drive. If a drive cannot switch, the game plays at the old speed."
+					: "PS2 USB 2.0 speed: off.");
+			else
+				ui_say("Could not save the setting: it holds until Prism closes.");
+			return DO_NOTHING;
+		}
+		if (st_sel == ACT_BG)
+		{
+			/* 0.97 test 7: calm (the default) or the old lively backdrop */
+			int on = !ui_bg_lively();
+
+			if (ui_bg_lively_set(on) == 0)
+				ui_say(on ? "Background: lively, with the floating shapes." : "Background: calm.");
 			else
 				ui_say("Could not save the setting: it holds until Prism closes.");
 			return DO_NOTHING;

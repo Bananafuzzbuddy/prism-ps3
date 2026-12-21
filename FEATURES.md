@@ -1,4 +1,4 @@
-# Prism: the full feature list (0.96)
+# Prism: the full feature list (0.97)
 
 One launcher for PS1, PS2, PS3 and PSP games on a PS3 with custom firmware (Cobra and webMAN MOD).
 
@@ -82,7 +82,11 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Online play over Ethernet or Wi-Fi (a LAN cable is used first; Wi-Fi tested on one slim)
 - **PS button with a DS4 or DualSense** in PS2 games, for the PS button menu (tested in SOCOM II and, with a DS4, Metal Gear Solid 3)
 - **DS4 buttons in PS2 games that read button pressure**, such as Metal Gear Solid 3
-- Play a copied PS2 disc: copy it in Prism, then start the copy
+- **Disc copy to the hard drive:** with a PS2 disc in, X copies the disc to the hard drive once (about 10 minutes for a DVD), then starts that copy; a copy already on the hard drive (found by the disc's code) starts at once; in one test it copied again anyway, so if that happens, stop the copy and start your copy from its game page. The game runs from the hard drive, not the disc: playing straight from a disc is not possible yet on these consoles (new in 0.97)
+- **Network games (new in 0.97, experimental):** play PS2 games from your PC or NAS with ps3netsrv, over an Ethernet cable. They show in the PS2 list as NET and start like any other game; nothing is copied. Set up with a two-line `netgames.txt` (tested on one slim: Tiny Tees, SOCOM II)
+- **PS2 USB 2.0 speed (new in 0.97, experimental, off until you turn it on):** PS2 games started from a USB drive read it at USB 2.0 speed (about 27 MB/s in our test); hard drive and network games are not changed (tested on one slim: Call of Duty 3, SOCOM)
+- **Wireless DS4 and DualSense in PS2 games**: Settings, Bluetooth pad support (off until you turn it on; needs the PS2 netemu). After pairing a new pad, start Prism once (new in 0.97; tested on one slim with a DS4 v2, games started from Prism and webMAN; DualSense expected, not yet tested with this release)
+- **A USB headset on a hub no longer slows down PS2 games**, including games that use its microphone (new in 0.97; network and USB games, tested on one slim)
 
 ## PS2 online network settings
 - Online patches for Metal Gear Solid 3 Subsistence (disc 2) and Area 51 (USA, not yet played online by us), used by themselves on netemu consoles
@@ -92,6 +96,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - Add a setting by copying one, and give each its own label
 - Backs up the card before writing
 - "PS2 online" on/off switch (netemu consoles)
+- **Per game (new in 0.97):** Square on a PS2 game opens its page; the Server row picks a DNS preset for that game only (tested: SOCOM II online through PSRewired)
 
 ## Copying your own discs
 - Copies PS1, PS2 and PS3 discs, named by title
@@ -114,10 +119,12 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - View saves, with their spinning 3D icons
 - Copy and delete saves
 - Move a save out to a `.psu` and take it off the card, if you choose
-- Switch between cards with **L1/R1**, and reread them with **SELECT**. Prism shows up to 8 cards
+- Switch between cards with **L1/R1**, and reread them with **SELECT**. Prism shows every card on the hard drive (0.96: up to 8)
 - **START** opens the menu for new cards and renaming
 - Make new PS2 cards (identical to ones the console makes) and PS1 cards
 - Rename cards
+- **Delete a card** (new in 0.97): asks twice, then moves the card file to a backup folder
+- **A memory card per game** (new in 0.97): the game page's Memory card row picks which card a PS2 game gets in slot 1
 - Export saves as `.psu` files to USB or a card (`PS2SAVES` folder), and import them
 - `.psu` files work with uLaunchELF and PCSX2 tools
 - Backs up a card before changing it
@@ -149,6 +156,7 @@ FAT32 cannot hold one file of 4 GB or more: split the game into parts or use exF
 - "Check the console again"
 - **"Repair a DS4 at the XMB"**: removes false DS4 entries that 0.95 could cause (early models on 4.93), only when you choose it
 - Wakes up a Bluetooth DS4 that does nothing at the XMB, each time the XMB starts (with PS2 play set up)
+- The XMB add-ons (DS4 wake-up, cards on the XMB, DS4 repair) check the exact XMB file: on Evilnat 4.93 PEX and 4.93 CEX they load, on other system software Prism does not load them (new in 0.97; 4.93 CEX limited tested). After a firmware change, the DS4 wake-up can still load at XMB start until you start Prism once on the new firmware, and Prism's face over the XMB keeps loading until you set "Prism face" to off in Settings
 - "Write logs, copy to USB" for bug reports, with no console ID, serial number or account details
 - Terms of use shown on first start
 

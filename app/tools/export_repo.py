@@ -92,6 +92,7 @@ count += copy_tree("app/db")
 count += copy_tree("app/boot")
 count += copy_tree("app/sprx")
 count += copy_tree("app/ref")
+# (0.97: the card1 hook test files are left out below, with the hook itself)
 # the PC tests: code and scripts only (no screenshots, no art file with game covers)
 count += copy_tree("app/host", skip_dirs=("shots", "shots_before", "shots_v15", "shots_v22", "shots_v27", "shots_v28", "shots_v46", "sound",
                               # v0.74: copies of older source kept while rewriting, not part of the program
@@ -248,7 +249,7 @@ if hashlib.sha256(open(os.path.join(lr, "app/setup/carrier.iso"), "rb").read()).
 # takes README.md and FEATURES.md from a release pack's ready/ folder. EXPORT_DRAFT=1 = a dry run: texts that are not final only warn.
 TEXTS_FROM = os.environ.get("TEXTS_FROM", "app/repo")
 for src, dst in ((TEXTS_FROM + "/README.md", "README.md"), (TEXTS_FROM + "/FEATURES.md", "FEATURES.md"), ("app/repo/THANKS.md", "THANKS.md"), ("app/LICENSE", "LICENSE"), ("app/NOTICE.md", "NOTICE.md"),
-                 ("app/TERMS.md", "TERMS.md"), ("app/INSTALL.md", "INSTALL.md"),
+                 ("app/TERMS.md", "TERMS.md"), ("app/INSTALL.md", "INSTALL.md"), ("app/repo/NETWORK_GAMES.md", "NETWORK_GAMES.md"),	# 0.97: the network games guide
                  (TEXTS_FROM + "/COMPATIBILITY.md", "COMPATIBILITY.md"),
                  ("feedback_forms/.github/ISSUE_TEMPLATE/test-report.yml", ".github/ISSUE_TEMPLATE/test-report.yml")):
     copy_file(src, dst)
@@ -286,13 +287,15 @@ def is_data(rel):
 # netemu_rel_wifi_dns/src -> ne/src, its build and the two patch tools -> ne/, the clean-room specs -> ne/cleanroom, the release
 # .nepatch (our bytes only, no Sony bytes) -> ne/, and the clean-room SELF library selfkit_cr -> selfkit/ (NOT its docs/).
 # Never: out*/, regress_*, cheats, tools/apply_*.py and the other dev tools, pc_kit, ref_jupiter, lr/netemu/src (Cobra-derived).
+# 0.97 (12-20): the tree is lr/netemu_rel_hs72 (ne72hs, a session's PUBLISH_LIST.md); the clean-room specs stay the 0.96 ones
+NE_TREE = "netemu_rel_hs72"
 NE_PUBLIC = []
-for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel_wifi_dns/src"))):
+for _f in sorted(os.listdir(os.path.join(lr, NE_TREE + "/src"))):
     if _f.endswith((".c", ".h", ".S", ".ld")):
-        NE_PUBLIC.append(("netemu_rel_wifi_dns/src/" + _f, "ne/src/" + _f))
-NE_PUBLIC += [("netemu_rel_wifi_dns/build_ne.sh", "ne/build_ne.sh"), ("netemu_rel_wifi_dns/tools/ne_patch.py", "ne/tools/ne_patch.py"),
-              ("netemu_rel_wifi_dns/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
-              ("netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch", "ne/ne64dns.nepatch")]
+        NE_PUBLIC.append((NE_TREE + "/src/" + _f, "ne/src/" + _f))
+NE_PUBLIC += [(NE_TREE + "/build_ne.sh", "ne/build_ne.sh"), (NE_TREE + "/tools/ne_patch.py", "ne/tools/ne_patch.py"),
+              (NE_TREE + "/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
+              (NE_TREE + "/rel_ne72hs/ne72hs_v2.nepatch", "ne/ne72hs.nepatch")]
 for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel_wifi_dns/cleanroom"))):
     if _f in ("NET_SPEC.md", "ENTRY_SPEC.md", "PROVENANCE.md") or (_f.startswith("carry_") and _f.endswith(".c")):
         NE_PUBLIC.append(("netemu_rel_wifi_dns/cleanroom/" + _f, "ne/cleanroom/" + _f))
@@ -301,13 +304,77 @@ NE_PUBLIC += [("netemu/selfkit_cr/" + _f, "selfkit/" + _f) for _f in
 NE_PUBLIC += [("netemu/selfkit_cr/probe/" + _f, "selfkit/probe/" + _f)
               for _f in sorted(os.listdir(os.path.join(lr, "netemu/selfkit_cr/probe"))) if _f.endswith(".py")]
 import hashlib as _hl	# noqa: E402
-if _hl.sha256(open(os.path.join(lr, "netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch"), "rb").read()).hexdigest() != \
-        "a8d8777340c006cfa26305d59b8bcc0b18f1873617f194bad3087047fb1794f4":
-    sys.exit("ne64dns.nepatch is not the release one")
+if _hl.sha256(open(os.path.join(lr, NE_TREE + "/rel_ne72hs/ne72hs_v2.nepatch"), "rb").read()).hexdigest() != \
+        "609f5a7624c649c95449bd31523d5e0a22b483dd14869f3a66a258cf31b2a5b1":
+    sys.exit("ne72hs.nepatch is not the release one")
 for _a, _b in NE_PUBLIC:
     copy_file(_a, _b)
     count += 1
 NE_ALLOWED = set(_b for _a, _b in NE_PUBLIC)
+
+
+# 0.97 (Bananafuzzbuddy 12-21 push): test-only code is never public: the card1 hook (t6, build_app.sh PRISM_CARD1_HOOK=1) and the bench
+# netemu pins (PRISM_BENCH=1: ne66ns / ne70uhs / ne72hs bench / ne64ct trace). Both are compiled out of every release package;
+# here they are cut out of the published source too, each cut checked so that a changed file stops the export.
+def _cut(rel, olds_news):
+    _p = os.path.join(repo, rel)
+    _t = open(_p, "rb").read()
+    for _o, _n in olds_news:
+        if _t.count(_o) != 1:
+            sys.exit("test-only cut: %s no longer holds the expected block (%r...)" % (rel, _o[:60]))
+        _t = _t.replace(_o, _n)
+    open(_p, "wb").write(_t)
+
+
+def _block(rel, start, end=b"#endif\n"):
+    """the bytes from the line starting with start to the matching #endif line (no nesting, no #else inside)"""
+    _t = open(os.path.join(repo, rel), "rb").read().replace(b"\r\n", b"\n")
+    _i = _t.find(start)
+    _j = _t.find(end, _i)
+    if _i < 0 or _j < 0 or b"#else" in _t[_i:_j] or _t[_i + len(start):_j].count(b"#if") != 0:
+        sys.exit("test-only cut: %s: block %r not found as expected" % (rel, start[:40]))
+    return _t[_i:_j + len(end)]
+
+
+for _rel in ("app/src/ps2cap.c", "app/src/ne_pins.h", "app/src/ne_prism.c", "app/src/version.h", "app/build_app.sh"):
+    _q = os.path.join(repo, _rel)
+    _raw = open(_q, "rb").read()
+    if b"\r\n" in _raw:
+        open(_q, "wb").write(_raw.replace(b"\r\n", b"\n"))	# cut on LF; CRLF put back after
+    _crlf = b"\r\n" in _raw
+    if _rel == "app/src/ps2cap.c":
+        _b1 = _block(_rel, b"#ifdef PRISM_CARD1_HOOK\n/* 0.97 test 6")
+        _cut(_rel, [(_b1, b""), (b"#ifdef PRISM_CARD1_HOOK\n\tcard1_override(who, say);\n#endif\n", b"")])
+    elif _rel == "app/src/ne_pins.h":
+        _t = open(_q, "rb").read()
+        _i = _t.find(b"/* 0.97 test 13 ONLY, never public (manager 12-19)")
+        _b = _block(_rel, b"#ifdef PRISM_BENCH_PINS")
+        _j = _t.find(_b)
+        if _i < 0 or _j < _i:
+            sys.exit("test-only cut: ne_pins.h: comment before the bench pins not found")
+        _cut(_rel, [(_t[_i:_j + len(_b)], b"")])
+    elif _rel == "app/src/ne_prism.c":
+        _b1 = _block(_rel, b"#ifdef NE_PIN_BENCH_NE66NS\n/* 0.97 test 13 only")
+        _cut(_rel, [(_b1, b"")])
+        _b2 = _block(_rel, b"#ifdef NE_PIN_BENCH_NE66NS\n")
+        _cut(_rel, [(_b2, b"")])
+    elif _rel == "app/src/version.h":
+        _t = open(_q, "rb").read()
+        _i = _t.find(b"#if defined(PRISM_CARD1_HOOK) && defined(PRISM_BENCH_PINS)")
+        _j = _t.find(b"#elif defined(OPL_HW_CARRIER_M17)")
+        if _i < 0 or _j < _i:
+            sys.exit("test-only cut: version.h chain not as expected")
+        _cut(_rel, [(_t[_i:_j] + b"#elif defined(OPL_HW_CARRIER_M17)", b"#if defined(OPL_HW_CARRIER_M17)")])
+    else:
+        _t = open(_q, "rb").read()
+        _cut(_rel, [(_l + b"\n", b"") for _l in _t.split(b"\n") if b"PRISM_CARD1_HOOK" in _l or b"PRISM_BENCH" in _l])
+    if _crlf:
+        _t = open(_q, "rb").read()
+        open(_q, "wb").write(_t.replace(b"\n", b"\r\n"))
+for _f in os.listdir(os.path.join(repo, "app", "host")):
+    if _f.startswith("card1_hook"):
+        os.remove(os.path.join(repo, "app", "host", _f))
+        count -= 1
 
 swapped = 0
 for root, dirs, files in os.walk(repo):
@@ -480,6 +547,11 @@ for root, dirs, files in os.walk(repo):
             bad.append((rel, "over 3 MB (%d)" % size))
         if f in LEFT_OUT_TOOLS:
             bad.append((rel, "a tool that holds keys"))
+        if (low.endswith(SRC_EXT) or f == "Makefile") and rel != "app/tools/export_repo.py":	# (this file names them to cut them)
+            _tt = open(p, "rb").read()
+            for _w in (b"PRISM_CARD1_HOOK", b"PRISM_BENCH", b"NE_PIN_BENCH", b"card1_override", b"card1_hook"):
+                if _w in _tt:
+                    bad.append((rel, "test-only code (%s) in a public file" % _w.decode()))
         _hit = ps2_block_public.find(open(p, "rb").read(), PRIV)
         if _hit:
             bad.append((rel, "holds a console's private settings (%d field(s), e.g. %s)" % (len(_hit), _hit[0].split(" ", 1)[1])))

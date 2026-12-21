@@ -14,16 +14,22 @@
 #include "ui.h"
 #include "savefiles.h"	/* v0.67: saves to and from USB drives and card slots */
 #include "netcnf.h"	/* 12-08: the PS2 network settings (the BWNETCNF save) */
+#include "vmcbank.h"	/* 0.97 test: the 32 MB card */
+#include "ps2cap.h"	/* 0.97 test: a card in the last start's slots is not deleted */
+#include "ne_direct.h"
+#include "check.h"
 
 #define MC_COLS		4
 #define MC_ROWS		2
 
 enum { MM_BROWSE, MM_OPTIONS, MM_ASK, MM_FILES, MM_CARD, MM_NAME,	/* v0.79: the card menu, the name keyboard */
+	MM_DELCARD,	/* 0.97 test: "Delete this card", two questions */
 	MM_NET, MM_NETED, MM_NETIP };	/* 12-08: the network settings list, one setting, a number being typed */
 static int mc_netrow;	/* 12-08: 1 = the Options sheet starts with "Network settings" (the save is BWNETCNF) */
 
 static int mc_card, mc_sel, mc_top, mc_mode, mc_pick, mc_npick;
-static int mc_targets[MC_CARDS], mc_ntarget;	/* the cards a save can be copied to */
+static int mc_targets[MC_CARDS], mc_ntarget;
+static int dc_step, dc_yes;	/* 0.97 test: the delete-a-card questions (1, 2) and the answer showing (starts on No) */	/* the cards a save can be copied to */
 /* the action asked: -1 delete; 0.. = copy to that card; v0.67: ACT_SEND - d = write it as a file to place d
  * (savefiles.h sf_dev[d]); ACT_BRING = bring file mc_fsel (sf_file[]) into this card */
 #define ACT_SEND	(-100)
@@ -35,6 +41,24 @@ static int mc_fsel, mc_ftop;			/* the save file chosen in the list (MM_FILES) */
 static int mc_move;				/* v0.76: the answer to "Delete it from this card afterwards?" */
 static int mc_ask2;				/* v0.76: that second question is up (after "Yes" to "Send this save?") */
 #define MC_FROWS	7
+#define MC_OROWS	8	/* 0.97 test 5 (Bananafuzzbuddy 12-18, test 3 step 5): the Options sheet shows 8 rows and scrolls */
+static int mc_otop;				/* the first Options row shown */
+/* 0.97 test 8 (Bananafuzzbuddy 12-18: the sheet was still too long with many cards): ONE "Copy to <card>" row and ONE
+ * "Send to <place>" row; Left / Right changes the card or the place on that row */
+static int mc_tsel, mc_dsel;
+static char mc_tname[64];	/* the card last on the Copy row: offered first again while it is in the list */
+enum { OR_NET, OR_COPY, OR_SEND, OR_DEL, OR_CANCEL };
+
+static int opt_row(int k)
+{
+	if (mc_netrow && k-- == 0)
+		return OR_NET;
+	if (mc_ntarget && k-- == 0)
+		return OR_COPY;
+	if (mc_ndev && k-- == 0)
+		return OR_SEND;
+	return k == 0 ? OR_DEL : OR_CANCEL;
+}
 static char mc_note[120];
 static unsigned mc_note_until;
 /* v0.79: the card menu and the name keyboard (their code is above mc_draw) */
@@ -48,24 +72,101 @@ static void mc_say(const char *s)
 	mc_note_until = frame + 60 * 7;
 }
 
+/* 0.97 test: every card is LISTED; only the one on screen (and a copy's target) is read whole (vmc_focus) */
+static void mc_focus(void)
+{
+	if (n_cards && !cards[mc_card].loaded)
+	{
+		progress(NULL, "ONE MOMENT", "Reading the memory card", 0.5f, cards[mc_card].name);
+		vmc_focus(mc_card, -1);
+	}
+}
+
+static void mc_reload(int at)
+{
+	vmc_load_all();
+	mc_card = at >= 0 && at < n_cards ? at : 0;
+	mc_focus();
+}
+
 void mc_open(void)
 {
 	progress(NULL, "ONE MOMENT", "Reading the memory cards", 0.5f, "/dev_hdd0/savedata/vmc");
-	vmc_load_all();
-	if (mc_card >= n_cards)
-		mc_card = 0;
+	mc_reload(mc_card);
 	mc_sel = mc_top = 0;
 	mc_mode = MM_BROWSE;
 }
 
+/* 0.97 test: a 32 MB card's four parts are one tab. tab_of: the tab's first card (a part 1, or the card itself) */
+static int tab_of(int i)
+{
+	return i >= 0 && i < n_cards && cards[i].bank ? cards[i].head : i;
+}
+
+static int tab_step(int dir)
+{
+	int t = tab_of(mc_card), i = t;
+
+	do
+	{
+		i = (i + dir + n_cards) % n_cards;
+	} while (i != t && cards[i].bank > 1);	/* parts 2-4 belong to their part 1's tab */
+	return i;
+}
+
+/* 0.97 test 2 (Bananafuzzbuddy 12-17: "every L1/R1 card switch shows the full reading screen and feels janky"):
+ *  - a card switched to that is not in memory is read the frame after its tab shows, with a small "Reading
+ *    this card" where its saves go, not the full screen;
+ *  - with the pad still for MC_AHEAD frames, the tabs either side (and a 32 MB card's other parts) are read
+ *    ahead, one a frame, so L1 / R1 / L2 / R2 find them in memory;
+ *  - cards read stay read, up to VMC_KEEP (vmc.c).
+ * Only while the memory card screen is the one drawn (mc_draws moved since the last step). */
+#define MC_AHEAD	20
+static unsigned mc_draws, mc_step_seen, mc_pressed_at;
+static int mc_wait_shown;	/* the small "Reading this card" has been on the screen */
+static int tab_cards(int out[VMC_BANKS]);
+
 void mc_step(void)
 {
+	int c[4], i, n = 0;
+
+	if (mc_draws == mc_step_seen)
+		return;
+	mc_step_seen = mc_draws;
+	if (!n_cards || mc_mode != MM_BROWSE || mc_card >= n_cards)
+		return;
+	if (!cards[mc_card].loaded)
+	{
+		if (mc_wait_shown)
+		{
+			vmc_focus(mc_card, -1);
+			mc_wait_shown = 0;
+		}
+		return;
+	}
+	if (frame - mc_pressed_at < MC_AHEAD)
+		return;
+	c[n++] = tab_step(1);
+	c[n++] = tab_step(-1);
+	if (cards[mc_card].bank)
+	{
+		int at[VMC_BANKS], b = cards[mc_card].bank - 1;
+
+		if (tab_cards(at) == VMC_BANKS)
+		{
+			c[n++] = at[(b + 1) % VMC_BANKS];
+			c[n++] = at[(b + VMC_BANKS - 1) % VMC_BANKS];
+		}
+	}
+	for (i = 0; i < n; i++)
+		if (c[i] != mc_card && vmc_prefetch(c[i], mc_card))
+			return;	/* one a frame */
 }
 
 unsigned mc_nav_sig(void)	/* v0.72: screens.h */
 {
 	return (unsigned)(mc_card * 4096 + mc_sel * 64 + mc_mode * 16 + mc_pick) + (unsigned)mc_fsel * 65536u + (unsigned)mc_ask2 * 8u
-		+ (unsigned)(kb_x * 7 + kb_y * 131 + cm_pick * 1031 + kb_low * 3) + (unsigned)strlen(kb_name) * 4099u;	/* v0.79 */
+		+ (unsigned)(kb_x * 7 + kb_y * 131 + cm_pick * 1031 + kb_low * 3) + (unsigned)(mc_tsel * 257 + mc_dsel * 8191)	/* 0.97 test 8 */ + (unsigned)strlen(kb_name) * 4099u;	/* v0.79 */
 }
 
 /* ---- icons ---- */
@@ -220,6 +321,20 @@ static void ps1_icon_draw(const save_t *s, float cx, float cy, float size, int a
 	sprite_tex(&s->tex, cx - h / 2, cy - h / 2, 0.0f, (float)(16 * f), cx + h / 2, cy + h / 2, 16.0f, (float)(16 * f + 16), RGBA(0x80, 0x80, 0x80, al));
 }
 
+/* 0.97 test 5: the first Options row to show so the chosen one is in view */
+static int opt_top(int pick, int top, int n)
+{
+	if (n <= MC_OROWS)
+		return 0;
+	if (pick < top)
+		top = pick;
+	if (pick >= top + MC_OROWS)
+		top = pick - MC_OROWS + 1;
+	if (top > n - MC_OROWS)
+		top = n - MC_OROWS;
+	return top < 0 ? 0 : top;
+}
+
 /* ---- drawing ---- */
 
 static void sheet(float x0, float y0, float x1, float y1)
@@ -230,6 +345,8 @@ static void sheet(float x0, float y0, float x1, float y1)
 	spectrum_bar(x0, x1, y0, 2.0f, 6, 0x80);
 }
 
+#define SHEET_TEXT_W	272	/* 0.97 test 2: inside the chosen row's frame (176 .. 464) */
+
 static void sheet_item(int y, int chosen, const char *s)
 {
 	if (chosen)
@@ -237,34 +354,80 @@ static void sheet_item(int y, int chosen, const char *s)
 		rect(176.0f, (float)y - 5.0f, 464.0f, (float)y + 23.0f, RGBA(0x7F, 0xE3, 0xFF, 0x1C));
 		frame_rect(176.0f, (float)y - 5.0f, 464.0f, (float)y + 23.0f, 1.0f, GLOW);
 	}
-	text_centre(F_BODY, 320, y, 0, chosen ? INK : DIM, s);
+	if (text_w(F_BODY, s, 0) <= SHEET_TEXT_W)
+		text_centre(F_BODY, 320, y, 0, chosen ? INK : DIM, s);
+	else if (chosen)
+		marquee(F_BODY, 320 - SHEET_TEXT_W / 2, y, SHEET_TEXT_W, 0, INK, s, marquee_t(1, (unsigned)y, frame));	/* 0.97 test 2 */
+	else
+	{
+		char t[200];
+
+		fit(t, sizeof t, F_BODY, s, SHEET_TEXT_W);
+		text_centre(F_BODY, 320, y, 0, DIM, t);
+	}
 }
+
+#define TAB_W	170	/* 0.97 test 2: the chosen tab at its widest; a longer name scrolls in it */
 
 static void tabs(void)
 {
-	int i, x = LEFT, first = mc_card > 3 ? mc_card - 3 : 0;
+	int i, x = LEFT, first = tab_of(mc_card), back = 0, cur = tab_of(mc_card);
 
+	/* 0.97 test: up to three tabs before the chosen one (as before, now counted in tabs: every card is listed) */
+	for (i = first - 1; i >= 0 && back < 3; i--)
+		if (cards[i].bank <= 1)
+		{
+			first = i;
+			back++;
+		}
 	for (i = first; i < n_cards && x < RIGHT - 40; i++)
 	{
-		char t[40];
+		char t[sizeof cards[0].name + 16], b[sizeof cards[0].name];	/* 0.97 test 2: the whole name */
 		int w;
 
-		snprintf(t, sizeof t, "%s%s", cards[i].ps1 ? "PS1 " : "", cards[i].name);
-		if (strlen(t) > 18)
-			strcpy(t + 15, "...");
-		w = text_w(F_SMALL, t, 1);
-		text_ex(F_SMALL, x, 74, 1.0f, 1, i == mc_card ? INK : FAINT, t);
-		if (i == mc_card)
+		if (cards[i].bank > 1)
+			continue;
+		if (cards[i].bank == 1)
+		{
+			vmc_bank_part(cards[i].name, b, sizeof b);
+			snprintf(t, sizeof t, "%s 32MB", b);
+		}
+		else
+			snprintf(t, sizeof t, "%s%s", cards[i].ps1 ? "PS1 " : "", cards[i].name);
+		if (i == cur)
+		{
+			/* 0.97 test 2 (Bananafuzzbuddy 12-17): the chosen card's whole name, scrolling when it is long */
+			w = text_w(F_SMALL, t, 1);
+			if (w > TAB_W)
+				w = TAB_W;
+			marquee(F_SMALL, x, 74, w, 1, INK, t, marquee_t(0, (unsigned)i, frame));
+		}
+		else
+		{
+			if (strlen(t) > 18)
+				strcpy(t + 15, "...");
+			w = text_w(F_SMALL, t, 1);
+			text_ex(F_SMALL, x, 74, 1.0f, 1, FAINT, t);
+		}
+		if (i == cur)
 			spectrum_bar((float)x, (float)(x + w), 92.0f, 2.0f, 3, 0x80);
 		x += w + 22;
+	}
+	if (n_cards && cards[mc_card].bank)
+	{
+		char ln[120];
+
+		snprintf(ln, sizeof ln, "32 MB CARD  " DOT "  PART %d OF 4  " DOT "  L2 / R2: OTHER PART  " DOT "  A GAME SEES ONE PART", cards[mc_card].bank);
+		text(F_SMALL, LEFT, 100, GLOW, ln);
 	}
 }
 
 /* ---- v0.79: new cards and card names (Bananafuzzbuddy, 11-25: "allow the creation of new cards, and the renaming of
  * cards"). START opens a short menu; a name is typed on a small keyboard. vmcnew.c holds the name rules and
  * makes the files: a new PS2 card is byte for byte the PS3's own empty card (host/vmcnew_test.sh). ---- */
-enum { CM_NEW2, CM_NEW1, CM_RENAME, CM_CANCEL, CM_NET, KB_NETNAME };	/* 12-08: CM_NET, and the keyboard naming a network setting */
-static int cm_opt[5], cm_n;
+enum { CM_NEW2, CM_NEW1, CM_RENAME, CM_CANCEL, CM_NET, KB_NETNAME,	/* 12-08: CM_NET, and the keyboard naming a network setting */
+	CM_NEW32, CM_DELETE };	/* 0.97 test: a 32 MB card (vmcbank.h); delete a card */
+static int cm_opt[8], cm_n;
 static int net_save(const card_t *c);
 static void net_open(int si);
 static void net_named(void);
@@ -274,6 +437,12 @@ static char kb_err[140];
 #define KB_ROWS	4
 static const char kb_keys[KB_ROWS][KB_COLS + 1] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ0123", "456789 -_\x01" };	/* \x01: capitals / small letters */
 #define PRISM_PS1_CARD	"PRISM_PS1_1"	/* launch.c PS1CARD_NAME: PS1 games started from Prism get this card BY NAME */
+
+/* 0.97 test: a 32 MB card's name leaves room for " (k of 4)" */
+static int kb_max(void)
+{
+	return kb_for == CM_NEW32 || (kb_for == CM_RENAME && n_cards && cards[mc_card].bank) ? VMC_BANK_BASE_MAX : VMC_NAME_MAX;
+}
 
 static char kb_char(int x, int y)
 {
@@ -286,9 +455,14 @@ static void cm_open(void)
 {
 	cm_n = 0;
 	cm_opt[cm_n++] = CM_NEW2;
+#ifndef PRISM_NO_CARD32	/* 0.97 release: no 32 MB card (vmcbank.c) */
+	cm_opt[cm_n++] = CM_NEW32;	/* 0.97 test */
+#endif
 	cm_opt[cm_n++] = CM_NEW1;
 	if (n_cards)
 		cm_opt[cm_n++] = CM_RENAME;
+	if (n_cards)
+		cm_opt[cm_n++] = CM_DELETE;	/* 0.97 test */
 	if (n_cards && net_save(&cards[mc_card]) >= 0)
 		cm_opt[cm_n++] = CM_NET;	/* 12-08 */
 	cm_opt[cm_n++] = CM_CANCEL;
@@ -303,8 +477,20 @@ static void kb_open(int what)
 	kb_for = what;
 	kb_x = kb_y = kb_low = 0;
 	kb_err[0] = 0;
-	if (what == CM_RENAME)
+	if (what == CM_RENAME && cards[mc_card].bank)
+		vmc_bank_part(cards[mc_card].name, kb_name, sizeof kb_name);	/* 0.97 test: a 32 MB card is renamed whole */
+	else if (what == CM_RENAME)
 		snprintf(kb_name, sizeof kb_name, "%s", cards[mc_card].name);
+	else if (what == CM_NEW32)
+		for (k = 1; k < 100; k++)
+		{
+			snprintf(kb_name, sizeof kb_name, "Prism 32MB Card %d", k);
+			for (i = 0; i < n_cards; i++)
+				if (!strncasecmp(cards[i].name, kb_name, strlen(kb_name)) && vmc_bank_part(cards[i].name, NULL, 0))
+					break;
+			if (i == n_cards)
+				break;
+		}
 	else
 		for (k = 1; k < 100; k++)
 		{
@@ -317,6 +503,123 @@ static void kb_open(int what)
 				break;
 		}
 	mc_mode = MM_NAME;
+}
+
+/* 0.97 test: the file name of card i */
+static const char *file_of(int i)
+{
+	const char *f = strrchr(cards[i].path, '/');
+
+	return f ? f + 1 : cards[i].path;
+}
+
+/* the cards of mc_card's tab: its four parts in order, or the card itself; how many */
+static int tab_cards(int out[VMC_BANKS])
+{
+	int i, n = 0;
+
+	if (!cards[mc_card].bank)
+	{
+		out[0] = mc_card;
+		return 1;
+	}
+	for (i = 0; i < n_cards; i++)
+		if (cards[i].bank && cards[i].head == cards[mc_card].head)
+			out[cards[i].bank - 1] = i, n++;
+	return n;
+}
+
+/* 0.97 test: a 32 MB card renamed whole (its four files); a part that fails puts the ones done back */
+static int rename_bank(char *why, int why_n)
+{
+	int at[VMC_BANKS], n = tab_cards(at), k, j;
+	char pn[VMC_NAME_MAX + 16], nf[80], old[VMC_BANKS][80];
+
+	if (n != VMC_BANKS || vmc_bank_base_ok(kb_name, why, why_n))
+		return n != VMC_BANKS ? (snprintf(why, why_n, "the card's four parts are not all there"), -1) : -1;
+	for (k = 0; k < VMC_BANKS; k++)
+		snprintf(old[k], sizeof old[k], "%s", file_of(at[k]));
+	for (k = 0; k < VMC_BANKS; k++)
+	{
+		vmc_bank_name(kb_name, k + 1, pn, sizeof pn);
+		if (vmc_rename(VMC_DIR, old[k], pn, nf, sizeof nf, why, why_n))
+		{
+			char w2[80];
+
+			for (j = 0; j < k; j++)
+			{
+				char back[VMC_NAME_MAX + 8];
+
+				vmc_bank_name(kb_name, j + 1, pn, sizeof pn);
+				snprintf(nf, sizeof nf, "%s.VM2", pn);
+				snprintf(back, sizeof back, "%.*s", (int)strlen(old[j]) - 4, old[j]);
+				vmc_rename(VMC_DIR, nf, back, pn, sizeof pn, w2, sizeof w2);
+			}
+			return -2;
+		}
+	}
+	return 0;
+}
+
+/* 0.97 test (Bananafuzzbuddy 12-17): "Delete this card", after two questions. The file is MOVED to vmc_bak_dir (vmcnew.c
+ * vmc_delete_card), never erased. Refused: Prism's PS1 card (PS1 games started from Prism use it by name), and a
+ * card the console's PS2 settings name in a slot (the last XMB start): every Prism PS2 start would be refused. */
+static int card_in_slot(int i, int *slot)
+{
+	char a[0x81], b[0x81];
+	int pass;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		if ((pass ? ne_direct_slots(a, b) : ps2cap_xmb_slots(a, b)) != 0)
+			continue;
+		if (a[0] && !strcasecmp(a, file_of(i)))
+			return *slot = 1, 1;
+		if (b[0] && !strcasecmp(b, file_of(i)))
+			return *slot = 2, 1;
+	}
+	return 0;
+}
+
+static void delete_card(void)
+{
+	int at[VMC_BANKS], n = tab_cards(at), k, slot = 0, done = 0;
+	char why[120], kept[300], ln[260], name[VMC_NAME_MAX + 8];
+
+	if (cards[mc_card].bank)
+		vmc_bank_part(cards[mc_card].name, name, sizeof name);
+	else
+		snprintf(name, sizeof name, "%s", cards[mc_card].name);
+	if (!cards[mc_card].bank && !strcasecmp(cards[mc_card].name, PRISM_PS1_CARD))
+	{
+		mc_say("PS1 games started from Prism save to this card by this name: it is not deleted.");
+		return;
+	}
+	for (k = 0; k < n; k++)
+		if (card_in_slot(at[k], &slot))
+		{
+			snprintf(ln, sizeof ln, "Not deleted: %s is in memory card slot %d of the console's PS2 settings. Give that slot another card at the XMB first.",
+				cards[at[k]].name, slot);
+			mc_say(ln);
+			return;
+		}
+	progress(NULL, "ONE MOMENT", "Deleting the memory card", 0.5f, name);
+	for (k = 0; k < n; k++)
+	{
+		if (vmc_delete_card(VMC_DIR, file_of(at[k]), vmc_bak_dir, kept, sizeof kept, why, sizeof why))
+			break;
+		done++;
+	}
+	if (done == n)
+		snprintf(ln, sizeof ln, "Deleted %s. A copy is kept in %s.", name, vmc_bak_dir);
+	else if (!done)
+		snprintf(ln, sizeof ln, "Not deleted: %s.", why);
+	else
+		snprintf(ln, sizeof ln, "Only %d of the 4 parts were deleted (%s). The others are still there.", done, why);
+	mc_reload(mc_card < n_cards - n ? mc_card : 0);
+	mc_card = tab_of(mc_card);
+	mc_sel = mc_top = 0;
+	mc_say(ln);
 }
 
 /* START on the keyboard: make the card, or rename it. A refusal stays on the keyboard and says why. */
@@ -333,12 +636,22 @@ static void kb_commit(void)
 		net_named();	/* 12-08: only the setting in memory changes; "Write to the card" writes */
 		return;
 	}
-	if (kb_for == CM_RENAME)
+	if (kb_for == CM_RENAME && cards[mc_card].bank)
+	{
+		r = rename_bank(why, sizeof why);	/* 0.97 test */
+		nf[0] = 0;
+	}
+	else if (kb_for == CM_RENAME)
 	{
 		const char *file = strrchr(cards[mc_card].path, '/');
 
 		file = file ? file + 1 : cards[mc_card].path;
 		r = vmc_rename(VMC_DIR, file, kb_name, nf, sizeof nf, why, sizeof why);
+	}
+	else if (kb_for == CM_NEW32)
+	{
+		progress(NULL, "ONE MOMENT", "Making the 32 MB card (four parts of 8 MB)", 0.5f, kb_name);
+		r = vmc_new_bank(VMC_DIR, kb_name, ui_now_s, why, sizeof why);
 	}
 	else
 	{
@@ -352,8 +665,20 @@ static void kb_commit(void)
 	}
 	/* 12-12: the XMB lists cards from its database; vmcreg adds this one when the XMB is next in front (vmcxmb.c).
 	 * A rename leaves the old name's entry (removing it is not worked out yet). */
-	if (kb_for == CM_RENAME)
+	if (kb_for == CM_RENAME && nf[0])
 		vmc_xmb_note(nf);
+	else if (kb_for == CM_RENAME || kb_for == CM_NEW32)
+	{
+		char f[80], pn[VMC_NAME_MAX + 16];
+		int k;
+
+		for (k = 1; k <= VMC_BANKS; k++)
+		{
+			vmc_bank_name(kb_name, k, pn, sizeof pn);
+			snprintf(f, sizeof f, "%s.VM2", pn);
+			vmc_xmb_note(f);
+		}
+	}
 	else
 	{
 		char f[80];
@@ -361,11 +686,15 @@ static void kb_commit(void)
 		snprintf(f, sizeof f, "%s%s", kb_name, kb_for == CM_NEW1 ? ".VM1" : ".VM2");
 		vmc_xmb_note(f);
 	}
-	mc_open();	/* the cards again, in their order */
+	vmc_load_all();	/* the cards again, in their order */
 	for (i = 0; i < n_cards; i++)
-		if (!strcmp(cards[i].name, kb_name))
+		if (!strcmp(cards[i].name, kb_name) || (cards[i].bank == 1 && !strncmp(cards[i].name, kb_name, strlen(kb_name))
+			&& strlen(cards[i].name) == strlen(kb_name) + VMC_BANK_SUFFIX_LEN))
 			mc_card = i;
-	if (kb_for == CM_RENAME)
+	mc_open();
+	if (kb_for == CM_NEW32)
+		snprintf(ln, sizeof ln, "Made the 32 MB card %s: four empty parts of 8 MB. At a PS2 start Prism asks which part the game sees.", kb_name);
+	else if (kb_for == CM_RENAME)
 		snprintf(ln, sizeof ln, "Renamed to %s. A card in an XMB slot needs its slot given again.", kb_name);
 	else
 		snprintf(ln, sizeof ln, "Made the %s card %s. It is empty and ready.", kb_for == CM_NEW1 ? "PS1" : "PS2", kb_name);
@@ -379,7 +708,8 @@ static void card_sheets(void)
 
 	if (mc_mode == MM_CARD)
 	{
-		static const char *const words[] = { "New PS2 card", "New PS1 card", "Rename this card", "Cancel", "Network settings" };
+		static const char *const words[] = { "New PS2 card", "New PS1 card", "Rename this card", "Cancel", "Network settings", "",
+			"New 32 MB PS2 card", "Delete this card" };	/* 0.97 test: the last two */
 		int y0 = 150, h = 52 + 36 * cm_n;
 
 		sheet(156.0f, (float)y0, 484.0f, (float)(y0 + h));
@@ -387,17 +717,47 @@ static void card_sheets(void)
 		for (k = 0; k < cm_n; k++)
 			sheet_item(y0 + 48 + 36 * k, cm_pick == k, words[cm_opt[k]]);
 	}
+	else if (mc_mode == MM_DELCARD)
+	{
+		/* 0.97 test: two questions, each starting on "No" */
+		char nm[VMC_NAME_MAX + 8];
+
+		if (cards[mc_card].bank)
+			vmc_bank_part(cards[mc_card].name, nm, sizeof nm);
+		else
+			snprintf(nm, sizeof nm, "%s", cards[mc_card].name);
+		sheet(130.0f, 138.0f, 510.0f, 304.0f);
+		text_centre(F_BOLD, 320, 154, 0, INK, dc_step == 1 ? "Delete this memory card?" : "Really delete it, with every save on it?");
+		snprintf(t, sizeof t, "%s%s", nm, cards[mc_card].bank ? " (32 MB: all four parts)" : "");
+		fit(ln, sizeof ln, F_BODY, t, 350);
+		text_centre(F_BODY, 320, 188, 0, DIM, ln);
+		snprintf(t, sizeof t, "%d save%s on %s. The file goes to %s.", cards[mc_card].n, cards[mc_card].n == 1 ? "" : "s",
+			cards[mc_card].bank ? "this part" : "it", vmc_bak_dir);
+		fit(ln, sizeof ln, F_SMALL, t, 360);
+		text_centre(F_SMALL, 320, 216, 0, AMBER, ln);
+		for (c = 0; c < 2; c++)
+		{
+			float bx = c ? 330.0f : 200.0f;
+
+			if (dc_yes == c)
+			{
+				rect(bx, 250.0f, bx + 110.0f, 280.0f, RGBA(0x7F, 0xE3, 0xFF, 0x1C));
+				frame_rect(bx, 250.0f, bx + 110.0f, 280.0f, 1.0f, GLOW);
+			}
+			text_centre(F_BODY, (int)bx + 55, 256, 0, dc_yes == c ? INK : DIM, c ? "Yes" : "No");
+		}
+	}
 	else if (mc_mode == MM_NAME)
 	{
 		sheet(110.0f, 92.0f, 530.0f, 396.0f);
 		text_centre(F_BOLD, 320, 106, 0, INK, kb_for == KB_NETNAME ? "The setting's label" : kb_for == CM_RENAME ? "Rename the card"
-			: kb_for == CM_NEW1 ? "New PS1 card: its name" : "New PS2 card: its name");
+			: kb_for == CM_NEW1 ? "New PS1 card: its name" : kb_for == CM_NEW32 ? "New 32 MB PS2 card: its name" : "New PS2 card: its name");
 		rect(150.0f, 138.0f, 490.0f, 168.0f, RGBA(0x02, 0x04, 0x0C, 0x60));
 		frame_rect(150.0f, 138.0f, 490.0f, 168.0f, 1.0f, LINE);
 		text(F_BODY, 162, 144, INK, kb_name);
 		if ((frame / 30) & 1)
 			text(F_BODY, 162 + text_w(F_BODY, kb_name, 0), 144, GLOW, "_");
-		snprintf(ln, sizeof ln, "%d OF %d", (int)strlen(kb_name), VMC_NAME_MAX);
+		snprintf(ln, sizeof ln, "%d OF %d", (int)strlen(kb_name), kb_max());
 		text_centre(F_SMALL, 320, 176, 1, FAINT, ln);
 		for (r = 0; r < KB_ROWS; r++)
 			for (c = 0; c < KB_COLS; c++)
@@ -450,6 +810,8 @@ static const char *nt_what;
 static const struct { const char *name, *ip; } nt_dns[] = {
 	{ "SaveMGO", "107.161.80.126" },		/* MGO2 (and its other games), lr/netemu/BENCH.md */
 	{ "NetworkMemories", "193.70.35.100" },	/* Call of Duty 3 and the others it hosts */
+	{ "PSRewired", "67.222.156.250" },	/* 0.97 test 9: SOCOM I/II/3/CA (dnspre.c's table, SPEC_dns_preset_row.md) */
+	{ "PS2Online", "45.7.228.197" },	/* 0.97 test 9: general */
 	{ "From the router", "" },
 };
 #define NT_NDNS	(int)(sizeof nt_dns / sizeof nt_dns[0])
@@ -700,14 +1062,12 @@ static void net_write(void)
 	if (r)
 	{
 		/* the card file is untouched; what Prism holds of it is read again (the changes here stay for another try) */
-		vmc_load_all();
-		mc_card = at < n_cards ? at : 0;
+		mc_reload(at);	/* 0.97 test */
 		snprintf(nt_err, sizeof nt_err, "Not written: %s.", why);
 		return;
 	}
 	net_free();
-	vmc_load_all();
-	mc_card = at < n_cards ? at : 0;
+	mc_reload(at);	/* 0.97 test */
 	si = net_save(&cards[mc_card]);
 	mc_sel = si >= 0 ? si : 0;
 	mc_top = mc_sel / MC_COLS > MC_ROWS - 1 ? mc_sel / MC_COLS - MC_ROWS + 1 : 0;
@@ -1056,9 +1416,26 @@ static int net_pad(unsigned pressed)
 void mc_draw(void)
 {
 	char ln[120], t[90];
-	card_t *cd = n_cards ? &cards[mc_card] : NULL;
-	save_t *s = cd && cd->n ? &cd->saves[mc_sel] : NULL;
+	card_t *cd;
+	save_t *s;
 	int r, c, x;
+
+	if (mc_card >= n_cards)
+		mc_card = 0;
+	mc_draws++;	/* 0.97 test 2: mc_step reads ahead only while this screen is drawn */
+	if (n_cards && !cards[mc_card].loaded && mc_mode == MM_BROWSE)
+	{
+		/* 0.97 test 2: the tab moves now; mc_step reads the card next frame */
+		top_bar("MEMORY CARD");
+		tabs();
+		text_centre(F_BODY, 320, 200, 1, DIM, "Reading this card...");
+		mc_wait_shown = 1;
+		return;
+	}
+	if (n_cards && !cards[mc_card].loaded)
+		vmc_focus(mc_card, -1);	/* 0.97 test: the card on screen is read whole */
+	cd = n_cards ? &cards[mc_card] : NULL;
+	s = cd && cd->n ? &cd->saves[mc_sel] : NULL;
 
 	top_bar("MEMORY CARD");
 	if (!cd)
@@ -1161,30 +1538,58 @@ void mc_draw(void)
 
 	if (mc_mode == MM_OPTIONS && s)
 	{
-		int k, y0 = 138, h = 52 + 36 * mc_npick;
+		int k, rows = mc_npick < MC_OROWS ? mc_npick : MC_OROWS, more = mc_npick > MC_OROWS, cr = opt_row(mc_pick);
+		int many = (cr == OR_COPY && mc_ntarget > 1) || (cr == OR_SEND && mc_ndev > 1);	/* 0.97 test 8: Left / Right */
+		int y0 = 138, h = 52 + 36 * rows + (more ? 18 : 0) + 20;
 
 		if (y0 + h > 436)
 			y0 = 436 - h;	/* v0.67: more rows with the places to send to */
 		sheet(156.0f, (float)y0, 484.0f, (float)(y0 + h));
 		fit(ln, sizeof ln, F_SMALL, s->title, 300);
 		text_centre(F_SMALL, 320, y0 + 14, 1, DIM, ln);
-		for (k = 0; k < mc_npick; k++)
+		if (more)
 		{
-			int q = k - mc_netrow;	/* 12-08: "Network settings" first on the BWNETCNF save */
+			/* 0.97 test 5: arrows where rows are hidden, and where the chosen row is */
+			float ax = 472.0f, ty = (float)y0 + 44.0f, by = (float)(y0 + 48 + 36 * rows) - 8.0f;
 
-			if (q < 0)
+			if (mc_otop > 0)
+				quad(ax, ty, ax, ty, ax - 6.0f, ty + 7.0f, ax + 6.0f, ty + 7.0f, GLOW, GLOW, GLOW, GLOW);
+			if (mc_otop + rows < mc_npick)
+				quad(ax - 6.0f, by, ax + 6.0f, by, ax, by + 7.0f, ax, by + 7.0f, GLOW, GLOW, GLOW, GLOW);
+			snprintf(ln, sizeof ln, "%d OF %d", mc_pick + 1, mc_npick);
+			text_centre(F_SMALL, 320, y0 + 48 + 36 * rows - 4, 1, FAINT, ln);
+		}
+		for (k = 0; k < rows; k++)
+		{
+			int i = mc_otop + k, r = opt_row(i), y = y0 + 48 + 36 * k;	/* 12-08: "Network settings" first on the BWNETCNF save */
+
+			if (r == OR_NET)
 				strcpy(ln, "Network settings");
-			else if (q < mc_ntarget)
-				snprintf(ln, sizeof ln, "Copy to %s", cards[mc_targets[q]].name);
-			else if (q < mc_ntarget + mc_ndev)
-				snprintf(ln, sizeof ln, "Send to %s", sf_dev[q - mc_ntarget].name);
-			else if (q == mc_ntarget + mc_ndev)
+			else if (r == OR_COPY)
+				snprintf(ln, sizeof ln, "Copy to %s", cards[mc_targets[mc_tsel]].name);
+			else if (r == OR_SEND)
+				snprintf(ln, sizeof ln, "Send to %s", sf_dev[mc_dsel].name);
+			else if (r == OR_DEL)
 				strcpy(ln, "Delete");
 			else
 				strcpy(ln, "Cancel");
-			fit(t, sizeof t, F_BODY, ln, 270);
-			sheet_item(y0 + 48 + 36 * k, mc_pick == k, t);
+			sheet_item(y, mc_pick == i, ln);	/* 0.97 test 5: not cut first, so the chosen row's long name scrolls */
+			if (mc_pick == i && many)
+			{
+				/* 0.97 test 8: the arrows either side of the row: Left / Right changes the card or the place */
+				float my = (float)y + 9.0f;
+
+				quad(170.0f, my, 170.0f, my, 164.0f + 12.0f, my - 6.0f, 164.0f + 12.0f, my + 6.0f, GLOW, GLOW, GLOW, GLOW);
+				quad(470.0f, my, 470.0f, my, 464.0f, my - 6.0f, 464.0f, my + 6.0f, GLOW, GLOW, GLOW, GLOW);
+			}
 		}
+		if (many)
+			snprintf(ln, sizeof ln, "LEFT RIGHT  " DOT "  %s %d OF %d", cr == OR_COPY ? "CARD" : "PLACE",
+				(cr == OR_COPY ? mc_tsel : mc_dsel) + 1, cr == OR_COPY ? mc_ntarget : mc_ndev);
+		else
+			ln[0] = 0;
+		if (ln[0])
+			text_centre(F_SMALL, 320, y0 + h - 22, 1, DIM, ln);
 	}
 	else if (mc_mode == MM_FILES)
 	{
@@ -1329,7 +1734,14 @@ static void do_action(void)
 		int to = mc_act;
 
 		progress(NULL, "ONE MOMENT", "Copying the save", 0.5f, cards[to].name);
-		r = vmc_copy(cd, mc_sel, &cards[to], why, sizeof why);
+		vmc_focus(mc_card, to);	/* 0.97 test: the target is read whole only now */
+		if (!cards[to].ok)
+		{
+			r = -1;
+			snprintf(why, sizeof why, "%s is not a readable memory card", cards[to].name);
+		}
+		else
+			r = vmc_copy(cd, mc_sel, &cards[to], why, sizeof why);
 		if (r == 0)
 			snprintf(ln, sizeof ln, "Copied to %s.", cards[to].name);
 		else
@@ -1348,8 +1760,7 @@ static void do_action(void)
 	{
 		int at = mc_card;
 
-		vmc_load_all();
-		mc_card = at < n_cards ? at : 0;
+		mc_reload(at);	/* 0.97 test: and read the one on screen */
 		mc_sel = keep < cards[mc_card].n ? keep : (cards[mc_card].n ? cards[mc_card].n - 1 : 0);
 		if (want[0])
 		{
@@ -1368,7 +1779,17 @@ static void do_action(void)
 int mc_pad(unsigned pressed)
 {
 	card_t *cd = n_cards ? &cards[mc_card] : NULL;
-	int n = cd ? cd->n : 0, i;
+	int n, i;
+
+	if (pressed)
+		mc_pressed_at = frame;	/* 0.97 test 2: nothing is read ahead while the pad is busy */
+	/* 0.97 test 2: anything but a move or a way out on a card not read yet reads it first */
+	if (cd && !cd->loaded && mc_mode == MM_BROWSE && (pressed & ~(unsigned)(PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2 | PAD_CIRCLE | PAD_TRIANGLE | PAD_SELECT)))
+	{
+		vmc_focus(mc_card, -1);
+		mc_wait_shown = 0;
+	}
+	n = cd ? cd->n : 0;
 
 	if (mc_mode == MM_NET || mc_mode == MM_NETED || mc_mode == MM_NETIP)
 		return net_pad(pressed);	/* 12-08 */
@@ -1388,12 +1809,42 @@ int mc_pad(unsigned pressed)
 			mc_mode = MM_BROWSE;
 			if (o == CM_RENAME && cd && !strcasecmp(cd->name, PRISM_PS1_CARD))
 				mc_say("PS1 games started from Prism save to this card by this name: it keeps the name.");
-			else if ((o == CM_NEW2 || o == CM_NEW1) && n_cards >= MC_CARDS)
-				mc_say("Prism shows eight cards at most: there is no room for another.");
+			else if ((o == CM_NEW2 || o == CM_NEW1 || o == CM_NEW32) && n_cards + (o == CM_NEW32 ? VMC_BANKS : 1) > MC_CARDS)
+				mc_say("Prism lists 256 cards at most: there is no room for another.");	/* 0.97 test: was eight */
+			else if (o == CM_DELETE && cd)
+			{
+				mc_mode = MM_DELCARD;	/* 0.97 test */
+				dc_step = 1;
+				dc_yes = 0;
+			}
 			else if (o == CM_NET)
 				net_open(net_save(cd));	/* 12-08 */
 			else if (o != CM_CANCEL)
 				kb_open(o);
+		}
+		return 0;
+	}
+	if (mc_mode == MM_DELCARD)
+	{
+		/* 0.97 test */
+		if (pressed & (PAD_LEFT | PAD_RIGHT))
+			dc_yes ^= 1;
+		if (pressed & (PAD_CIRCLE | PAD_TRIANGLE))
+			mc_mode = MM_BROWSE;
+		else if (pressed & PAD_CROSS)
+		{
+			if (!dc_yes)
+				mc_mode = MM_BROWSE;
+			else if (dc_step == 1)
+			{
+				dc_step = 2;
+				dc_yes = 0;	/* the second question starts on "No" too */
+			}
+			else
+			{
+				mc_mode = MM_BROWSE;
+				delete_card();
+			}
 		}
 		return 0;
 	}
@@ -1423,8 +1874,8 @@ int mc_pad(unsigned pressed)
 			kb_err[0] = 0;
 			if (ch == 1)
 				kb_low ^= 1;
-			else if (l >= VMC_NAME_MAX)
-				snprintf(kb_err, sizeof kb_err, "A card's name has %d characters at most.", VMC_NAME_MAX);
+			else if ((int)l >= kb_max())
+				snprintf(kb_err, sizeof kb_err, "A card's name has %d characters at most here.", kb_max());
 			else if (!(ch == ' ' && l == 0))
 			{
 				kb_name[l] = ch;
@@ -1443,23 +1894,37 @@ int mc_pad(unsigned pressed)
 			mc_pick = mc_pick ? mc_pick - 1 : mc_npick - 1;
 		if (pressed & PAD_DOWN)
 			mc_pick = mc_pick < mc_npick - 1 ? mc_pick + 1 : 0;
+		mc_otop = opt_top(mc_pick, mc_otop, mc_npick);	/* 0.97 test 5 */
+		if (pressed & (PAD_LEFT | PAD_RIGHT))
+		{
+			/* 0.97 test 8: the card (or place) on the one Copy (Send) row */
+			int d = (pressed & PAD_LEFT) ? -1 : 1, r = opt_row(mc_pick);
+
+			if (r == OR_COPY)
+			{
+				mc_tsel = (mc_tsel + d + mc_ntarget) % mc_ntarget;
+				snprintf(mc_tname, sizeof mc_tname, "%s", cards[mc_targets[mc_tsel]].name);
+			}
+			else if (r == OR_SEND)
+				mc_dsel = (mc_dsel + d + mc_ndev) % mc_ndev;
+		}
 		if (pressed & (PAD_CIRCLE | PAD_TRIANGLE))
 			mc_mode = MM_BROWSE;
 		else if (pressed & PAD_CROSS)
 		{
-			int q = mc_pick - mc_netrow;	/* 12-08 */
+			int r = opt_row(mc_pick);	/* 0.97 test 8 */
 
-			if (q < 0)
+			if (r == OR_NET)
 			{
 				mc_mode = MM_BROWSE;
 				net_open(mc_sel);
 				return 0;
 			}
-			if (q < mc_ntarget)
-				mc_act = mc_targets[q];
-			else if (q < mc_ntarget + mc_ndev)
-				mc_act = ACT_SEND - (q - mc_ntarget);
-			else if (q == mc_ntarget + mc_ndev)
+			if (r == OR_COPY)
+				mc_act = mc_targets[mc_tsel];
+			else if (r == OR_SEND)
+				mc_act = ACT_SEND - mc_dsel;
+			else if (r == OR_DEL)
 				mc_act = -1;
 			else
 			{
@@ -1539,8 +2004,21 @@ int mc_pad(unsigned pressed)
 		return 0;
 	if (pressed & (PAD_L1 | PAD_R1))
 	{
-		mc_card = (pressed & PAD_R1) ? (mc_card + 1) % n_cards : (mc_card + n_cards - 1) % n_cards;
+		mc_card = tab_step((pressed & PAD_R1) ? 1 : -1);	/* 0.97 test: a 32 MB card is one tab */
 		mc_sel = mc_top = 0;
+		mc_wait_shown = 0;	/* 0.97 test 2: read by mc_step, after its tab shows */
+		return 0;
+	}
+	if ((pressed & (PAD_L2 | PAD_R2)) && cd->bank)
+	{
+		int at[VMC_BANKS];
+
+		if (tab_cards(at) == VMC_BANKS)
+		{
+			mc_card = at[((cd->bank - 1) + ((pressed & PAD_R2) ? 1 : VMC_BANKS - 1)) % VMC_BANKS];	/* 0.97 test: the other parts */
+			mc_sel = mc_top = 0;
+			mc_wait_shown = 0;	/* 0.97 test 2 */
+		}
 		return 0;
 	}
 	if (pressed & PAD_SELECT)
@@ -1588,7 +2066,7 @@ int mc_pad(unsigned pressed)
 	{
 		mc_ntarget = 0;
 		for (i = 0; i < n_cards; i++)
-			if (i != mc_card && cards[i].ok && cards[i].ps1 == cd->ps1)
+			if (i != mc_card && (cards[i].loaded ? cards[i].ok : 1) && cards[i].ps1 == cd->ps1)	/* 0.97 test: read at the copy */
 				mc_targets[mc_ntarget++] = i;
 		/* v0.67: the places it can be sent to as a file (PS2 saves only) */
 		mc_ndev = 0;
@@ -1598,9 +2076,16 @@ int mc_pad(unsigned pressed)
 			mc_ndev = n_sf_dev;
 		}
 		mc_netrow = !cd->ps1 && !strcmp(cd->saves[mc_sel].dir, NC_FOLDER);	/* 12-08 */
-		mc_npick = mc_netrow + mc_ntarget + mc_ndev + 2;
+		mc_npick = mc_netrow + (mc_ntarget > 0) + (mc_ndev > 0) + 2;	/* 0.97 test 8: one Copy row, one Send row */
+		mc_tsel = 0;
+		for (i = 0; i < mc_ntarget; i++)
+			if (!strcmp(cards[mc_targets[i]].name, mc_tname))
+				mc_tsel = i;	/* the card chosen last time, while it is still offered */
+		if (mc_dsel >= mc_ndev)
+			mc_dsel = 0;
 		mc_mode = MM_OPTIONS;
 		mc_pick = mc_npick - 1;	/* starts on "Cancel" */
+		mc_otop = opt_top(mc_pick, 0, mc_npick);	/* 0.97 test 5: Cancel in view */
 	}
 	return 0;
 }

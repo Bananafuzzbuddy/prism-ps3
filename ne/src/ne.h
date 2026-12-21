@@ -92,7 +92,8 @@ typedef int64_t  s64;
 #define NE_BOOT_CLEAR_END_HI	0x154ULL	/* lis r3,hi ; ori r3,r3,lo: the end of netemu's boot bss clear */
 #define NE_MOD_MAGIC		0x50524E454D4F4431ULL	/* "PRNEMOD1" */
 #define NE_SLOT_MAGIC		0x50524E45534C4F54ULL	/* "PRNESLOT" */
-#define NE_ABI			5	/* 5 (ne34): + pmk / pml, netemu's PS-button menu (keys, footer label)
+#define NE_ABI			6	/* 6 (ne65bt): + btp, the Bluetooth pad registration body (src/ne_btpad.c) the loader's ne_tr_padreg calls
+					 * 5 (ne34): + pmk / pml, netemu's PS-button menu (keys, footer label)
 					 * 2: the module is in flash; .data copied, .bss zeroed in NE_MOD_DATA..
 					 * 3 (ne16): + hdr.jit / slots.jit, netemu's JIT translator calls the module
 					 * 4 (ne17): + hdr.usl / slots.usl, netemu's USB code's sleeps call the module */
@@ -131,6 +132,8 @@ typedef struct
 				 * menu's key dispatch 0x2795b8 (site 0x275a88) calls it first */
 	u64 pml;		/* ABI 5: descriptor u64 pml(u64 textmgr, u64 id) -> text handle, or ~0 = draw id as
 				 * stock: the footer's 7 `bl 0x27e538` sites (ids 15/16/17/19) */
+	u64 btp;		/* ABI 6 (ne65bt): descriptor u64 btp(u64 obj, u8 *buf, ne_slots *s): the pad registration, steps 1..7 of
+				 * MODULE_SPEC B3 with the stock call 0xBB6B8 inside. NO .data, NO .bss: it runs before load() */
 } ne_mod_hdr;
 
 /* What the loader tells the module: Cobra's functions as callable descriptors. */
@@ -155,7 +158,22 @@ typedef struct
 	u64 jit;		/* ABI 3: hdr.jit once loaded */
 	u64 usl;		/* ABI 4: hdr.usl once loaded */
 	u64 pmk, pml;		/* ABI 5 */
+	/* ne65bt (MODULE_SPEC B4): what ne_tr_padreg found. state is written LAST. The loader has no log; the module reads this. */
+	u32 pst;		/* 0 never ran, 1 no pad file, 2 refused, 3 done */
+	u32 preason;		/* with state 2: 1 short 2 magic 3 reserved 4 count 5 length 6 crc 7 addr_mismatch 8 addr_zero 9 dup 10 key_unused
+				 * 11 native_id 12 desc_len (the order of padfile.py parse()), 13 fstat error, 14 read error */
+	u32 ppads;		/* pads in the file (state 3) */
+	u32 pscrub;		/* low half: start-list records zeroed, high half: places of the quit hand-back list zeroed */
+	int pkey[4];		/* per pad: result of the key store 0xA75A0 */
+	int prec[4];		/* per pad: result of the record store 0xA7834, NE_PAD_NOCALL if the key failed */
+	u32 plog;		/* written by the MODULE only: 1 once its one "pads:" line was logged (no static: the module's data window has 32 bytes left) */
+	u32 plog_pad;
 } ne_slots;
+
+#define NE_BT_SETUP		0xBB6B8ULL	/* netemu: register the PS3's own pads; the stock call at 0xBAAA0 */
+#define NE_BTP_BUF		2976		/* the loader's bss buffer for the pad file (4 pads = 2972 bytes, rounded to 8) */
+#define NE_PAD_NOCALL		0x7FFFFFFF
+
 
 #define NE_LDR_E_BUSY		(-1)	/* set while loading: a re-entry finds Cobra */
 #define NE_LDR_E_NOFILE		(-2)	/* ABI 1 only: no module file */

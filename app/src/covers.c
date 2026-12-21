@@ -256,7 +256,7 @@ void covers_draw(void)
 
 	top_bar("SETTINGS");
 	top_right("PRISM ", DIM, APP_VERSION, FAINT);
-	text_ex(F_SMALL, LEFT, 82, 1.0f, 3, FAINT, "GAME COVERS");
+	text_ex(F_SMALL, LEFT, 82, 1.0f, 1, FAINT, "GAME COVERS");	/* 0.97 test 7 */
 	if (!n_cg)
 		text(F_BODY, LEFT, 100, DIM, "No games with a serial were found.");
 	else

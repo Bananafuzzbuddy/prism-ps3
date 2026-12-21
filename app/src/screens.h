@@ -41,7 +41,8 @@ enum { DO_NOTHING, DO_START, DO_RESCAN, DO_QUIT, DO_PROBE, DO_RIP,
 	/* v0.69: a PSP game opens in PPSSPP (launch.h PSPL_PPSSPP) */
 	DO_PSPL_PPS,
 	DO_DELMARKED_ASK, DO_DELMARKED,	/* v0.75: every marked game, after the same two questions */
-	DO_WM_ADD_MARKED, DO_WM_DEL_MARKED };	/* v0.78: the marked card games in / out of webMAN's list */
+	DO_WM_ADD_MARKED, DO_WM_DEL_MARKED,	/* v0.78: the marked card games in / out of webMAN's list */
+	DO_PSPL_DEF, DO_CARD_ROW, DO_GS_RESET, DO_CARD_DEF, DO_SERVER_ROW, DO_SERVER_DEF };	/* 0.97 test 4: the game page */
 
 extern unsigned frame;		/* 1/60 s since the app started */
 extern unsigned long long ui_now_s;	/* v0.67: the console clock, seconds (main.c keeps it; for "2 hours ago") */
@@ -64,6 +65,8 @@ void ui_say(const char *s);
 void progress(const void *g, const char *head, const char *title, float done, const char *what);
 void progress_draw(const void *g, const char *head, const char *title, float done, const char *what);	/* 1.00: busy.c */
 extern int ui_names_clean;	/* 1.00: Settings "Game names: clean" (setup.c names_clean); ui_prepare uses it */
+int  ui_bg_lively(void);		/* 0.97 test 7: Settings "Background: lively" (default calm) */
+int  ui_bg_lively_set(int on);	/* 0 = saved */
 int name_without_id(const char *in, char *out, int n);
 int wm_clean_name(const char *file, const char *id, char *out, int n);	/* 11-28: "SLUS_212.69.<name>.iso" for webMAN */
 

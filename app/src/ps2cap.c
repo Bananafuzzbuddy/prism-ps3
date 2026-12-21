@@ -225,6 +225,49 @@ void ps2cap_startup(void)
 	echo_line(ok);
 }
 
+/* 0.97 test (the 32 MB card): the card the next start puts in slot 1 ("" = the XMB's, as before). Set by the part
+ * picker just before a PS2 start (cardpick.c); never kept across starts */
+static char card1[0x80];
+
+void ps2cap_card_set(const char *file)
+{
+	snprintf(card1, sizeof card1, "%s", file ? file : "");
+}
+
+const char *ps2cap_card_get(void)
+{
+	return card1;
+}
+
+
+int ps2cap_card_apply(u8 *blk, const char *who, void (*say)(const char *fmt, ...))
+{
+	int r;
+
+	if (!card1[0])
+		return 0;
+	if (!vmc_has(card1))
+	{
+		say("%s: the chosen card %s is not there: slot 1 left as the XMB set it", who, card1);
+		return -1;
+	}
+	r = ps2cap_card_put(blk, card1);
+	say("%s: slot 1 = %s (the card chosen in Prism)%s%s", who, card1, r == 1 ? "; slot 2 held the same card and is now empty" : "",
+		r < 0 ? ": REFUSED, slot 1 left as the XMB set it" : "");
+	return r;
+}
+
+int ps2cap_xmb_slots(char n1[0x81], char n2[0x81])
+{
+	static u8 blk[PS2CAP_BLK_SZ];
+
+	n1[0] = n2[0] = 0;
+	if (file_read(file_buf) != 0 || ps2cap_block(file_buf, blk) <= 0)
+		return -1;
+	ps2cap_slot_names(blk, n1, n2);
+	return 0;
+}
+
 /* read, rebuild, check: 1 = a valid capture, blk holds its block (file_buf the whole file) */
 static int load(const char *who, u8 *blk, int *kind)
 {
@@ -275,6 +318,7 @@ int ps2cap_send(void)
 		return PS2CAP_NOT_SENT;
 	}
 	ps2cap_reset(blk, sec);
+	ps2cap_card_apply(blk, "send", plog);	/* 0.97 test */
 	rec = sent_write(kind, blk);
 	/* The XMB makes /dev_hdd0/tmp/turnoff at boot and deletes it when it powers down or goes to PS2 mode; still there
 	 * at the next boot = "the system was not turned off properly". Every app that powers the console down itself
@@ -314,6 +358,7 @@ int ps2cap_send_opl(const unsigned char *ctl)
 		return PS2CAP_NOT_SENT;
 	}
 	ps2cap_reset(ob, now);
+	ps2cap_card_apply(ob, "send-opl", plog);	/* 0.97 test */
 	if (ctl)	/* 0.95.2: a CECHA / CECHB block too: rebuilt, it has the same list at +0x98 (ps2cap_core.c ps2cap_hw_map 0x098) */
 	{
 		/* 12-13: the capture's Bluetooth controller list can predate a DS4 paired since; the live one goes in */

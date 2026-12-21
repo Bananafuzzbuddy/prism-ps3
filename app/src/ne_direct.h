@@ -68,4 +68,5 @@ int ne_direct_send(void);
 /* console: ne_direct_send, then wait at most NE_DIRECT_WAIT_MS for lv2 to go down. Returns only if netemu did not
  * start: ne_direct_send's code, or NE_DIRECT_NO_EXIT (logged). The caller then takes the XMB route */
 int ne_direct_go(void);
+int  ne_direct_slots(char n1[0x81], char n2[0x81]);	/* 0.97 test */
 #endif

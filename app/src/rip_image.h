@@ -755,7 +755,32 @@ static int rip_ps_image(int plat, unsigned type, char *msg, int msg_n)
 	ps2_img = plat == P_PS2;
 	progress(NULL, "ONE MOMENT", title, 0.3f, "Looking at the storage devices");
 	scan_devs();
-	d = choose();
+	if (rip_auto)
+	{
+		/* 0.97 test 9b: Play from disc: the hard disk, no question; a disc copied there before is not copied again */
+		char have[300];
+		u64 hsize = 0;
+		int hparts = 0;
+
+		d = RIP_HDD;
+		snprintf(have, sizeof have, "%s/%s/%s", devs[d].path, sub_on(d), dest_name);
+		if (ps2p_stat(have, &hsize, &hparts) == 0 && hsize == total)
+		{
+			logf_("play from disc: %s is already on the hard disk (%llu bytes): not copied again", have, (unsigned long long)hsize);
+			snprintf(rip_out, sizeof rip_out, "%s", have);
+			snprintf(msg, msg_n, "%s is on the hard disk already", title);
+			r = 0;
+			goto finish;
+		}
+		if (!usable(d))
+		{
+			snprintf(msg, msg_n, "Not copied: the hard disk needs %llu MB free for this disc", (unsigned long long)((total + (64u << 20)) >> 20));
+			r = 1;
+			goto finish;
+		}
+	}
+	else
+		d = choose();
 	if (d < 0)
 	{
 		snprintf(msg, msg_n, "Nothing copied");
@@ -854,6 +879,8 @@ static int rip_ps_image(int plat, unsigned type, char *msg, int msg_n)
 			}
 			logf_("  cue sheet %s: %s", cp, f ? "written" : "NOT written");
 		}
+		if (!r && rip_auto && !img_exf)
+			snprintf(rip_out, sizeof rip_out, "%s/%s", dst, dest_name);	/* 0.97 test 9b: the image to start */
 	}
 	if (r == RC_STOP)
 		snprintf(msg, msg_n, "Stopped: nothing kept");

@@ -121,6 +121,7 @@ int ne_direct_send(void)
 		dlog("send: not sent: the clock could not be read (syscall 145)");
 		return NE_DIRECT_NOT_SENT;
 	}
+	ps2cap_card_apply(blk, "send", dlog);	/* 0.97 test: the 32 MB card's part (ps2cap.h) */
 	ne_direct_build(blk, sec, send_buf);
 	sysFsUnlink(PS2CAP_TURNOFF);	/* as ps2cap_send: the XMB deletes it when it goes to the PS2 side */
 	dlog("send: syscall 379 (0x%04x, buffer 0x%x, args 0x%x)", NE_DIRECT_OP, NE_BOOTPARAM_SZ, NE_DIRECT_ARGS);
@@ -142,4 +143,17 @@ int ne_direct_go(void)
 		usleep(100000);	/* lv2 is going down into netemu */
 	dlog("send: lv2 took the call but did not go down in %u ms: the XMB route", (unsigned)NE_DIRECT_WAIT_MS);
 	return NE_DIRECT_NO_EXIT;
+}
+
+/* 0.97 test: the slot names of the netemu start copy (-1 none) */
+int ne_direct_slots(char n1[0x81], char n2[0x81])
+{
+	static u8 blk[PS2CAP_BLK_SZ];
+	long long n = file_read();
+
+	n1[0] = n2[0] = 0;
+	if (ne_direct_block(file_buf, n < 0 ? 0 : (u64)n, blk) <= 0)
+		return -1;
+	ps2cap_slot_names(blk, n1, n2);
+	return 0;
 }

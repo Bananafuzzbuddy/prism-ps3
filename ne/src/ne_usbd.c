@@ -13,6 +13,8 @@
 #include "ne_api.h"
 #include "lr.h"
 #include "ne_usb.h"
+#include "ne_uhs.h"
+#include "ne_hcprobe.h"
 
 ne_dev ne_devs[NE_DEV_MAX];
 volatile u32 ne_dev_events;
@@ -779,6 +781,7 @@ static int ldd_attach(int dev)
 	__asm__ volatile("sync" : : : "memory");
 	s->alive = 1;
 	s->used = 1;
+	ne_hcprobe_snap(dev);	/* usbhs step 1: cfg hcprobe=1 only; reads only */
 	return 0;
 }
 
@@ -921,6 +924,8 @@ int ne_ctrl(ne_dev *d, u8 rt, u8 req, u16 val, u16 idx, void *buf, u16 len, int 
 	ne_xfer *x;
 	int r;
 
+	if (d == ne_uhs_dev && d)
+		return ne_uhs_ctrl(rt, req, val, idx, buf, len, count);
 	if (!d->alive)
 		return LR_E_NODEV;
 	x = x_get();
@@ -963,6 +968,24 @@ int ne_bulk_start(ne_dev *d, int in, void *buf, int len, ne_xfer **out)
 	if (!x)
 		return LR_E_STATE;
 	x->len = len;
+	if (d == ne_uhs_dev)
+	{
+		/* ne68uhs: the stick on our EHCI0 runs the transfer now; finish only collects it */
+		int count = 0;
+
+		r = ne_uhs_bulk(in, buf, len, &count);
+		if (r && r != LR_E_XACT)
+		{
+			x_put(x);
+			return r;
+		}
+		x->result = r ? 1 : 0;
+		x->count = count;
+		x->done = 1;
+		ne_xs.bulk++;
+		*out = x;
+		return 0;
+	}
 	r = ne_usbd_bulk(in ? d->pipe_in : d->pipe_out, buf, len, (ne_usb_cb)(void *)x_cb, x);
 	if (r)
 	{

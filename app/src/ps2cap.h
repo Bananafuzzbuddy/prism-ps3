@@ -29,6 +29,13 @@ int  ps2cap_send(void);
 /* ctl (may be NULL): 12-13, a Bluetooth OPL start's controller list (bt_key.h, BT_CTL_BYTES) for the block's +0x98 (0.95.2: gx and hw) */
 int  ps2cap_send_opl(const unsigned char *ctl);
 
+/* 0.97 test (the 32 MB card): the card for slot 1 of the next start ("" = the XMB's); applied by each send after the
+ * block's checks (ps2cap_core.c ps2cap_card_put); say = the caller's log. And the slot names of the XMB capture (-1 none) */
+void ps2cap_card_set(const char *file);
+const char *ps2cap_card_get(void);
+int  ps2cap_card_apply(u8 *blk, const char *who, void (*say)(const char *fmt, ...));
+int  ps2cap_xmb_slots(char n1[0x81], char n2[0x81]);
+
 /* ps2cap_sys.c (the console), or a test's stand-ins */
 void ps2cap_live_read(ps2cap_live_t *lv);
 s32  ps2cap_sys_time(u64 *sec);				/* syscall 145 */

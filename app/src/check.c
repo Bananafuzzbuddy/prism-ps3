@@ -250,6 +250,11 @@ void check_console(void)
 	memset(&chk, 0, sizeof chk);
 	chk.model = -1;
 	read_fw();
+	/* 12-19: which vsh.self this is decides btfix / vmcreg / ctlfix (fwrow.h), never the version number. Here because every gate reads
+	 * chk.fw_mods and this is the first place that looks at the console; fw_row.bin is brought up to date here (the modules will
+	 * read it; a NULL row deletes it). check_console runs several times: the row is cached and the file is only rewritten when it differs. */
+	chk.fw_mods = (int)fw_row_mods(fw_row());
+	fw_row_write();
 	chk.cobra = sc8(0x7001, (u64)(unsigned long)&v, 0) == 0 && v >= 0x0700 && v < 0x1000;	/* SYSCALL8_OPCODE_GET_VERSION2 */
 	chk.cobra_bcd = chk.cobra ? v : 0;
 	if (chk.cobra && sc8(0x7777, 0x0081, (u64)(unsigned long)idps) == 0)		/* PS3MAPI GET_IDPS */

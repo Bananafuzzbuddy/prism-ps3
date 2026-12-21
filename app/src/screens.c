@@ -22,6 +22,8 @@
 #include "cardcheck.h"	/* v0.65: a slot that gives damaged data */
 #include "played.h"	/* v0.67: Continue, and "played N times" */
 #include "busy.h"	/* 1.00: the loading screen keeps moving */
+#include "cardpick.h"	/* 0.97 test 4: the game page's card row */
+#include "gamesetio.h"
 
 #define QUERY_MAX	16
 
@@ -185,6 +187,52 @@ static u32 *bg_still;
 
 static void backdrop_moving(float t, float wrap);
 
+/* 0.97 test 7 (Bananafuzzbuddy 12-18, "do all of them": lr/resume/PROPOSAL_cleaner_look_097.md): the backdrop is calm (no floating
+ * shapes, the prisms at 40 %) unless Settings' "Background: lively" is on: the file BG_LIVELY_FILE is there. The XMB face
+ * (FACE_DISC) keeps its gated look. */
+#define BG_LIVELY_FILE	"/dev_hdd0/game/PRSM00001/USRDIR/bg_lively.txt"
+static int bg_lively = -1;
+
+int ui_bg_lively(void)
+{
+#ifdef FACE_DISC
+	return 1;
+#else
+	if (bg_lively < 0)
+	{
+		FILE *f = fopen(BG_LIVELY_FILE, "rb");
+
+		bg_lively = f != NULL;
+		if (f)
+			fclose(f);
+	}
+	return bg_lively;
+#endif
+}
+
+int ui_bg_lively_set(int on)	/* 0 = saved; the choice holds until Prism closes either way */
+{
+	FILE *f;
+
+	bg_lively = on != 0;
+	if (!on)
+	{
+		remove(BG_LIVELY_FILE);
+		f = fopen(BG_LIVELY_FILE, "rb");
+		if (f)
+		{
+			fclose(f);
+			return -1;
+		}
+		return 0;
+	}
+	f = fopen(BG_LIVELY_FILE, "wb");
+	if (!f)
+		return -1;
+	fputs("1\n", f);
+	return fclose(f) == 0 ? 0 : -1;
+}
+
 void backdrop(void)
 {
 	float t = (float)frame / 60.0f, wrap = LX1 - LX0 + 60.0f;
@@ -270,7 +318,7 @@ void backdrop(void)
 /* the backdrop's moving part: the three prisms and the floating shapes, at time t */
 static void backdrop_moving(float t, float wrap)
 {
-	int i;
+	int i, lively = ui_bg_lively();	/* 0.97 test 7 */
 
 	for (i = 0; i < 3; i++)
 	{
@@ -278,12 +326,12 @@ static void backdrop_moving(float t, float wrap)
 		float cy = prisms[i].y + prisms[i].ay * fsin(t / prisms[i].py + prisms[i].ph * 1.7f);
 		float turn = t / prisms[i].pr + prisms[i].ph, r = prisms[i].r;
 		float h = t / 80.0f + cx / 900.0f + cy / 1400.0f + prisms[i].ph;
-		int a = prisms[i].alpha;
+		int a = lively ? prisms[i].alpha : prisms[i].alpha * 2 / 5;
 
 		tri(cx + r * fcos(turn), cy + r * fsin(turn), cx + r * fcos(turn + 0.3333f), cy + r * fsin(turn + 0.3333f),
 			cx + r * fcos(turn + 0.6667f), cy + r * fsin(turn + 0.6667f), hue(h, a), hue(h + 0.10f, a * 2 / 5), hue(h + 0.20f, a * 3 / 4));
 	}
-	for (i = 0; i < (int)(sizeof floaters / sizeof floaters[0]); i++)
+	for (i = 0; lively && i < (int)(sizeof floaters / sizeof floaters[0]); i++)
 	{
 		float x = floaters[i].x + floaters[i].vx * t / 10.0f + 9.0f * fsin(t / 13.0f + i * 0.21f);
 		float y = floaters[i].y + floaters[i].vy * t / 10.0f + 7.0f * fsin(t / 17.0f + i * 0.37f);
@@ -652,6 +700,8 @@ static void text_pan(int f, int x0, int x1, int y, col_t color, const char *s)
 	scissor_reset();
 }
 
+static unsigned strip_until;	/* 0.97 test 7: the A-Z strip is drawn until this frame */
+
 static void letter_strip(void)
 {
 	unsigned char has[27];
@@ -665,7 +715,7 @@ static void letter_strip(void)
 		char s[2] = { (char)(i ? 'A' + i - 1 : '#'), 0 };
 		int cx = LEFT + 10 + i * (RIGHT - LEFT - 20) / 26;
 
-		text_centre(i == cur ? F_BODY : F_SMALL, cx, i == cur ? 347 : 349, 0, i == cur ? GLOW : has[i] ? DIM : FAINT, s);
+		text_centre(i == cur ? F_BODY : F_SMALL, cx, i == cur ? 347 : 349, 0, i == cur ? GLOW : has[i] ? DIM : RGBA(0x4A, 0x54, 0x82, 0x80), s);	/* 0.97 test 7: FAINT is DIM now */
 		if (i == cur)
 			rect((float)cx - 7, 368.0f, (float)cx + 7, 370.0f, GLOW);
 	}
@@ -688,7 +738,7 @@ static const char *kind_name(const game_t *g)
 
 /* ---- v0.15: a game's options (Square), and deleting it after two questions ---- */
 
-enum { GM_BROWSE, GM_OPTIONS, GM_ASK1, GM_ASK2 };
+enum { GM_BROWSE, GM_OPTIONS, GM_ASK1, GM_ASK2, GM_PAGE };	/* 0.97 test 4: GM_PAGE, one game's settings */
 /* v0.56: a PS2 game on the card: copy it to the hard disk, put it in / take it out of webMAN's list */
 /* v0.58: a wrong cover can be removed for good, and a removed one allowed back (covers.c covers_mark) */
 /* v0.61: a PSP game's own launcher (launch.c psp_launcher_*), when both are installed */
@@ -880,6 +930,370 @@ static void gm_overlay(const game_t *g)
 	}
 }
 
+/* ---- 0.97 test 4: GAME SETTINGS, one game's page (lr/game_settings/DESIGN_per_game_settings.md, step 1) ----
+ * Square on a game opens it (marked games keep the menu above). Cover and the game on the left, with Play; rows in
+ * groups on the right. Step 1 holds only what exists: the memory card part, the PSP launcher, and THIS COPY (what the
+ * Square menu offered), plus Reset. A row that cannot work here is grey, and the note line says why. */
+enum { PR_CARD, PR_SERVER, PR_PSPL, PR_COPY, PR_RIP, PR_WM, PR_SC, PR_COVER, PR_DELETE, PR_RESET };
+#define PG_ROWS		12
+#define PG_ROW_H	26
+#define PG_HEAD_H	22
+#define PG_TOP		62
+#define PG_BOTTOM	362
+
+static struct
+{
+	int type, grey, changed;	/* changed: not the default (the value glows) */
+	const char *group, *label;
+	char value[64], why[120];
+} pg[PG_ROWS];
+static int pg_n, pg_dirty, pg_ask, pg_from, pg_keep;	/* pg_keep: the page's row while the questions use gm_pick */	/* pg_from: the delete questions came from the page */
+static char pg_path[208];
+
+static void pg_add(int type, const char *group, const char *label, const char *value, int changed, const char *why)
+{
+	if (pg_n >= PG_ROWS)
+		return;
+	pg[pg_n].type = type;
+	pg[pg_n].group = NULL;	/* 0.97 test 12 (Bananafuzzbuddy 12-19): no group titles on the game page, a plain list */
+	(void)group;
+	pg[pg_n].label = label;
+	pg[pg_n].changed = changed;
+	pg[pg_n].grey = why != NULL;
+	snprintf(pg[pg_n].value, sizeof pg[pg_n].value, "%s", value);
+	snprintf(pg[pg_n].why, sizeof pg[pg_n].why, "%s", why ? why : "");
+	pg_n++;
+}
+
+static const char *pspl_name(int l)
+{
+	return l == PSPL_REMASTER ? "Remaster launcher" : l == PSPL_PPSSPP ? "PPSSPP" : l == PSPL_MINIS_ ? "Minis launcher" : "None installed";
+}
+
+/* the rows for the game shown; read once when the page opens and after each change, never every frame */
+static void pg_build(const game_t *g)
+{
+	char v[64];
+
+	pg_n = 0;
+	snprintf(pg_path, sizeof pg_path, "%s", g->path);
+	if (plat == P_PS2)
+	{
+		if (!card_have_32())
+			pg_add(PR_CARD, "MEMORY CARD", "Memory card", "The XMB's card", 0,
+				"No PS2 memory card on the hard disk: the game sees the XMB's card.");	/* 0.97 test 8: any card */
+		else
+		{
+			char w[80];
+
+			card_row_text(g, v, sizeof v);
+			pg_add(PR_CARD, "MEMORY CARD", "Memory card", v, gs_game_get(g, "card", w, sizeof w), NULL);
+		}
+		{
+			/* 0.97 test 9: the Server row (SPEC_dns_preset_row.md): written to the game's card at start */
+			int on = server_row_text(g, v, sizeof v);
+
+			pg_add(PR_SERVER, "ONLINE", "Server", v, on, card_have_32() ? NULL :
+				"No PS2 memory card on the hard disk: the server is added to the game's card.");
+		}
+	}
+	if (plat == P_PSP && g->kind < 4)
+	{
+		int have = psp_launchers_installed(), own = psp_launcher_game(g), now = psp_launcher_for(g);
+
+		snprintf(v, sizeof v, "%s%s", pspl_name(now), own ? "" : " (Settings)");
+		pg_add(PR_PSPL, "PLAY", "Launcher", v, own != 0, (have & (have - 1)) ? NULL : "Only one PSP launcher is installed.");
+	}
+	if (g->kind == KIND_OPL)
+		;	/* 0.86: OPL for Prism: nothing to copy, delete or add */
+	else if (g->kind >= 4)
+	{
+		pg_add(PR_SC, "THIS COPY", "In this list", g->shortcut ? "Yes" : "No", 0, NULL);
+		if (g->kind == 4 && plat != P_PSP)
+			pg_add(PR_RIP, "THIS COPY", "Copy the disc to a storage device", ">", 0, NULL);
+	}
+	else
+	{
+		if (g->where != WHERE_NET)	/* 0.97 test 9: a NET game is on the server: nothing here to copy or delete */
+			pg_add(PR_COPY, "THIS COPY", "Copy to another device", ">", 0, NULL);
+		if (plat == P_PS2 && g->where == 1)
+			pg_add(PR_WM, "THIS COPY", "In webMAN's list", wm_shortcut_has(g) ? "Yes" : "No", 0, NULL);
+	}
+	if (g->cover)
+		pg_add(PR_COVER, "THIS COPY", "Cover", "Shown", 0, NULL);
+	else if (art_refused(g->id))
+		pg_add(PR_COVER, "THIS COPY", "Cover", "Removed (X: allow it again)", 1, NULL);
+	else
+		pg_add(PR_COVER, "THIS COPY", "Cover", "None yet", 0, "Settings, Game covers looks for every game's cover.");
+	if (g->kind < 4 && g->where != WHERE_NET)
+		pg_add(PR_DELETE, "THIS COPY", "Delete", "", 0, NULL);
+	pg_add(PR_RESET, "THIS COPY", "Settings for this game: Reset", "", 0, NULL);
+	if (gm_pick > pg_n)
+		gm_pick = pg_n;
+	pg_dirty = 0;
+}
+
+static void pg_open(const game_t *g)
+{
+	gm_mode = GM_PAGE;
+	gm_pick = 0;	/* Play */
+	pg_ask = 0;
+	pg_from = 0;
+	pg_build(g);
+}
+
+/* what X does on the chosen row, for the note line */
+static const char *pg_hint(void)
+{
+	int t;
+
+	if (!gm_pick)
+		return plat == P_PS2 && chk.nonbc && vg(sel)->kind == 4	/* 0.97 test 9b: Play from disc */
+			? "X copies the disc to the hard disk once (about 10 minutes), then plays it. Next time it starts at once."
+			: "X plays the game.";
+	if (pg[gm_pick - 1].grey)
+		return pg[gm_pick - 1].why;
+	t = pg[gm_pick - 1].type;
+	return t == PR_CARD ? "X chooses the card part. Triangle: ask at the first start again."
+		: t == PR_SERVER ? "X chooses. It goes on the game's card as a new network setting at start."
+		: t == PR_PSPL ? "X or Left / Right: another launcher. Triangle: the one Settings chooses."
+		: t == PR_DELETE ? "X asks twice before anything is deleted."
+		: t == PR_RESET ? "Its card, server and launcher choices go back to the defaults. Nothing else is touched."
+		: t == PR_WM ? "X puts it in or takes it out of webMAN's list."
+		: t == PR_SC ? "X adds it to or takes it out of this list."
+		: t == PR_COVER ? (pg[gm_pick - 1].changed ? "X lets Game covers find its cover again." : "X removes this cover for good.")
+		: "";
+}
+
+static void draw_page(const game_t *g)
+{
+	char ln[160], t[64];
+	int i, y, sel_y = 0, total = 0, off = 0, x;
+	const char *grp = NULL;
+
+	if (pg_dirty || strcmp(pg_path, g->path))
+		pg_build(g);
+	top_bar("GAME SETTINGS");
+	snprintf(t, sizeof t, " " DOT " %d OF %d", sel + 1, n_view);
+	top_right(plat_name[plat], AMBER, t, DIM);
+	/* the left pane */
+	jacket(g, 128.0f, 144.0f, 160.0f, 1.0f, 0);
+	fit(ln, sizeof ln, F_BOLD, g->shown, 176);
+	text(F_BOLD, LEFT + 2, 236, INK, ln);
+	if (g->id[0])
+		snprintf(ln, sizeof ln, "%s " DOT " %s", g->id, kind_name(g));
+	else
+		snprintf(ln, sizeof ln, "%s", kind_name(g));
+	fit(t, sizeof t, F_SMALL, ln, 176);
+	text(F_SMALL, LEFT + 2, 262, DIM, t);
+	if (g->kind < 4)
+	{
+		char size[24];
+
+		size_text(size, sizeof size, g->size);
+		snprintf(ln, sizeof ln, "%s " DOT " %s", size, game_where_name(g));
+		fit(t, sizeof t, F_SMALL, ln, 176);
+		text(F_SMALL, LEFT + 2, 280, DIM, t);
+	}
+	played_words(ln, sizeof ln, plat, g);
+	if (ln[0])
+	{
+		fit(t, sizeof t, F_SMALL, ln, 176);
+		text(F_SMALL, LEFT + 2, 298, FAINT, t);
+	}
+	if (!gm_pick)
+	{
+		rect(LEFT + 2.0f, 326.0f, 214.0f, 356.0f, RGBA(0x7F, 0xE3, 0xFF, 0x1C));
+		frame_rect(LEFT + 2.0f, 326.0f, 214.0f, 356.0f, 1.0f, GLOW);
+	}
+	else
+		frame_rect(LEFT + 2.0f, 326.0f, 214.0f, 356.0f, 1.0f, LINE);
+	text_centre(F_BODY, 126, 332, 0, !gm_pick ? INK : DIM, "Play");
+	/* the right pane: the rows, scrolled so the chosen one shows */
+	for (i = 0; i < pg_n; i++)
+	{
+		if (pg[i].group != grp)
+		{
+			grp = pg[i].group;
+			total += PG_HEAD_H;
+		}
+		if (i == gm_pick - 1)
+			sel_y = total;
+		total += PG_ROW_H;
+	}
+	if (sel_y + PG_ROW_H > PG_BOTTOM - PG_TOP)
+		off = sel_y + PG_ROW_H - (PG_BOTTOM - PG_TOP);
+	scissor(250.0f, 602.0f, (float)PG_TOP - 4.0f, (float)PG_BOTTOM + 2.0f);
+	grp = NULL;
+	y = PG_TOP - off;
+	for (i = 0; i < pg_n; i++)
+	{
+		int on = i == gm_pick - 1;
+		col_t vc = pg[i].grey ? FAINT : pg[i].type == PR_DELETE ? AMBER : pg[i].changed ? GLOW : DIM;
+
+		if (pg[i].group != grp)
+		{
+			grp = pg[i].group;
+			text_ex(F_SMALL, 262, y + 2, 1.0f, 1, DIM, grp);
+			line(262.0f, (float)y + 18.0f, 590.0f, (float)y + 18.0f, LINE);
+			y += PG_HEAD_H;
+		}
+		if (on)
+		{
+			rect(254.0f, (float)y - 4.0f, 598.0f, (float)y + 22.0f, RGBA(0x7F, 0xE3, 0xFF, 0x1C));
+			frame_rect(254.0f, (float)y - 4.0f, 598.0f, (float)y + 22.0f, 1.0f, GLOW);
+		}
+		text(F_BODY, 262, y, pg[i].grey ? FAINT : pg[i].type == PR_DELETE ? AMBER : on ? INK : DIM, pg[i].label);
+		if (pg[i].value[0])
+		{
+			int vw = 590 - 262 - text_w(F_BODY, pg[i].label, 0) - 24;	/* 0.97 test 9: what the label leaves */
+
+			fit(ln, sizeof ln, F_SMALL, pg[i].value, vw < 150 ? 150 : vw > 220 ? 220 : vw);
+			text(F_SMALL, 590 - text_w(F_SMALL, ln, 0), y + 3, vc, ln);
+		}
+		y += PG_ROW_H;
+	}
+	scissor_reset();
+	if (note_frames > 0)
+		text_centre(F_SMALL, 320, 376, 0, AMBER, note);
+	else
+	{
+		fit(ln, sizeof ln, F_SMALL, pg_hint(), 560);
+		text_centre(F_SMALL, 320, 376, 0, gm_pick && pg[gm_pick - 1].grey ? AMBER : DIM, ln);
+	}
+	legend_line();
+	x = legend_item(LEFT, IC_CROSS, NULL, gm_pick ? "Change" : "Play");
+	x = legend_item(x, IC_CIRCLE, NULL, "Back");
+	x = legend_item(x, -1, "START", "Play");
+	x = legend_item(x, -1, "L1 R1", "Game");
+	legend_item(x, IC_TRIANGLE, NULL, "Default");
+	if (pg_ask)
+	{
+		sheet(120.0f, 150.0f, 520.0f, 300.0f);
+		text_centre(F_BOLD, 320, 166, 0, INK, "Reset this game's settings?");
+		fit(ln, sizeof ln, F_BODY, g->shown, 370);
+		text_centre(F_BODY, 320, 200, 0, INK, ln);
+		text_centre(F_SMALL, 320, 228, 0, DIM, "Its card, server and launcher choices go back to the defaults.");
+		two_buttons(256, pg_ask - 1, "No", "Reset", pg_ask == 2 ? INK : DIM);
+	}
+}
+
+/* the page's buttons; DO_* for main.c */
+static int pg_pad(unsigned pressed)
+{
+	const game_t *g = vg(sel);
+	int t;
+
+	if (pg_ask)
+	{
+		if (pressed & (PAD_LEFT | PAD_RIGHT))
+			pg_ask = pg_ask == 1 ? 2 : 1;
+		if (pressed & (PAD_CIRCLE | PAD_TRIANGLE))
+			pg_ask = 0;
+		else if (pressed & PAD_CROSS)
+		{
+			int yes = pg_ask == 2;
+
+			pg_ask = 0;
+			if (yes)
+			{
+				pg_dirty = 1;
+				sel_of[plat] = view[sel];
+				return DO_GS_RESET;
+			}
+		}
+		return DO_NOTHING;
+	}
+	if (pressed & PAD_CIRCLE)
+	{
+		gm_mode = GM_BROWSE;
+		return DO_NOTHING;
+	}
+	if (pressed & PAD_START)
+	{
+		gm_mode = GM_BROWSE;
+		sel_of[plat] = view[sel];
+		return DO_START;
+	}
+	if (pressed & (PAD_L1 | PAD_R1))
+	{
+		/* the previous / next game of the list, the page staying open */
+		sel = (pressed & PAD_L1) ? (sel > 0 ? sel - 1 : n_view - 1) : (sel < n_view - 1 ? sel + 1 : 0);
+		pos = (float)sel;
+		sel_of[plat] = view[sel];
+		pg_build(vg(sel));
+		return DO_NOTHING;
+	}
+	if (pressed & PAD_UP)
+		gm_pick = gm_pick ? gm_pick - 1 : pg_n;
+	if (pressed & PAD_DOWN)
+		gm_pick = gm_pick < pg_n ? gm_pick + 1 : 0;
+	if (!(pressed & (PAD_CROSS | PAD_LEFT | PAD_RIGHT | PAD_TRIANGLE)))
+		return DO_NOTHING;
+	if (!gm_pick)
+	{
+		if (!(pressed & PAD_CROSS))
+			return DO_NOTHING;
+		gm_mode = GM_BROWSE;
+		sel_of[plat] = view[sel];
+		return DO_START;
+	}
+	if (pg[gm_pick - 1].grey)
+		return DO_NOTHING;
+	t = pg[gm_pick - 1].type;
+	sel_of[plat] = view[sel];
+	pg_dirty = 1;
+	if (pressed & PAD_TRIANGLE)
+		return t == PR_PSPL ? DO_PSPL_DEF : t == PR_CARD ? DO_CARD_DEF : t == PR_SERVER ? DO_SERVER_DEF : DO_NOTHING;
+	if (t == PR_PSPL)
+	{
+		/* step through the installed launchers, either way */
+		static const int order[3] = { PSPL_MINIS_, PSPL_REMASTER, PSPL_PPSSPP };
+		int have = psp_launchers_installed(), now = psp_launcher_for(g), k, i, d = (pressed & PAD_LEFT) ? 2 : 1;
+
+		for (k = 0; k < 3 && order[k] != now; k++)
+			;
+		for (i = 1; i <= 3; i++)
+		{
+			int l = order[(k + d * i) % 3];
+
+			if (have & l)
+				return l == PSPL_REMASTER ? DO_PSPL_REM : l == PSPL_PPSSPP ? DO_PSPL_PPS : DO_PSPL_MIN;
+		}
+		return DO_NOTHING;
+	}
+	if (!(pressed & PAD_CROSS))
+		return DO_NOTHING;
+	switch (t)
+	{
+	case PR_CARD:
+		return DO_CARD_ROW;
+	case PR_SERVER:
+		return DO_SERVER_ROW;
+	case PR_COPY:
+		gm_mode = GM_BROWSE;	/* the list is looked at again after a copy: back to it */
+		return DO_COPYGAME;
+	case PR_RIP:
+		gm_mode = GM_BROWSE;
+		return DO_RIP;
+	case PR_SC:
+		gm_mode = GM_BROWSE;
+		return g->shortcut ? DO_SC_DEL : DO_SC_ADD;
+	case PR_WM:
+		return wm_shortcut_has(g) ? DO_WM_DEL : DO_WM_ADD;
+	case PR_COVER:
+		return g->cover ? DO_COV_DEL : DO_COV_ALLOW;
+	case PR_DELETE:
+		pg_from = 1;
+		pg_keep = gm_pick;
+		return DO_DELETE_ASK;
+	case PR_RESET:
+		pg_ask = 1;	/* starts on "No" */
+		return DO_NOTHING;
+	}
+	return DO_NOTHING;
+}
+
 /* 0.86: how many games platform p has, OPL for Prism's entries left out (they are not games) */
 static int n_real(int p)
 {
@@ -932,6 +1346,14 @@ static void draw_games(void)
 	char ln[110], size[24], head[24];
 	int x;
 	static const game_t *shown;
+
+	if (gm_mode == GM_PAGE || (pg_from && (gm_mode == GM_ASK1 || gm_mode == GM_ASK2)))
+	{
+		draw_page(g);	/* 0.97 test 4 */
+		if (gm_mode != GM_PAGE)
+			gm_overlay(g);	/* the delete questions over the page */
+		return;
+	}
 
 	snprintf(head, sizeof head, "%s GAMES", plat_name[plat]);
 	top_bar(query[0] ? "SEARCH" : head);
@@ -993,16 +1415,15 @@ static void draw_games(void)
 		char pw[80];
 
 		played_words(pw, sizeof pw, plat, g);	/* v0.67 */
-		if (pw[0])
-			snprintf(ln, sizeof ln, "%d OF %d " DOT " %s", sel + 1, n_view, pw);
-		else
-			snprintf(ln, sizeof ln, "%d OF %d", sel + 1, n_view);
+		/* 0.97 test 7: no "N OF M" line (the count is in the top right); what was played stays */
+		snprintf(ln, sizeof ln, "%s", pw);
 	}
-	text_centre(F_SMALL, 320, 325, 1, FAINT, ln);
+	if (ln[0])
+		text_centre(F_SMALL, 320, 325, 1, FAINT, ln);
 	if (note_frames > 0)
 		text_centre(F_SMALL, 320, 376, 0, AMBER, note);
-	else
-		letter_strip();
+	else if (frame < strip_until)
+		letter_strip();	/* 0.97 test 7: only while L1 / R1 is used, and 2 s after */
 	legend_line();
 	x = legend_item(LEFT, IC_CROSS, NULL, "Play");
 	if (n_mark)
@@ -1150,7 +1571,7 @@ void progress_draw(const void *gv, const char *head, const char *title, float do
 		jacket(g, 320.0f, 152.0f, 96.0f, 1.0f, 0);
 		frame_rect(266.0f, 98.0f, 374.0f, 206.0f, 2.0f, GLOW);
 	}
-	text_centre(F_SMALL, 320, 226, 5, DIM, head);
+	text_centre(F_SMALL, 320, 226, 1, DIM, head);	/* 0.97 test 7: wide spacing on page titles only */
 	fit(ln, sizeof ln, F_HEAD, title, RIGHT - LEFT);
 	text_centre(F_HEAD, 320, 246, 0, INK, ln);
 	rect(172.0f, 292.0f, 468.0f, 296.0f, LINE);
@@ -1324,7 +1745,7 @@ static void draw_home(void)
 	strcpy(sub[4], "Your saves");
 
 	top_bar("PRISM");
-	text_centre(F_SMALL, 320, 92, 5, DIM, "WHERE TO?");
+	text_centre(F_SMALL, 320, 92, 1, DIM, "WHERE TO?");	/* 0.97 test 7 */
 #ifdef FACE_DISC
 	if (DISC_IN)
 	{
@@ -1371,14 +1792,18 @@ static void draw_home(void)
 		else
 			console_icon(i == 5 ? ICON_GEAR : pic[i], cx, cy - 26.0f, 86.0f, i < 4 && !n_games[tile_plat[i]] ? al * 3 / 4 : al,
 				(float)frame / 60.0f, chosen);
-		if (i >= 4)
 		{
-			float w = text_w(F_BODY, name[i], 0) * 0.76f;
+			/* 0.97 test 7: one label style for all six tiles (MEMORY CARD and SETTINGS were smaller and thinner):
+			 * bold, a little spacing, ONE size for all: the widest label's fit to the tile */
+			int k;
+			float w = (float)text_w(F_BOLD, name[i], 0), wmax = 0.0f, s;
 
-			text_ex(F_BODY, (int)(cx - w / 2), (int)cy + 39, 0.76f, 0, chosen ? INK : DIM, name[i]);
+			for (k = 0; k < TILES; k++)
+				if ((float)text_w(F_BOLD, name[k], 0) > wmax)
+					wmax = (float)text_w(F_BOLD, name[k], 0);
+			s = wmax > 102.0f ? 102.0f / wmax : 1.0f;
+			text_ex(F_BOLD, (int)(cx - w * s / 2.0f), (int)cy + 36, s, 0, chosen ? INK : DIM, name[i]);
 		}
-		else
-			text_centre(F_BOLD, (int)cx, (int)cy + 34, 4, chosen ? INK : DIM, name[i]);
 		text_centre(F_SMALL, (int)cx, (int)cy + 64, 0, chosen ? DIM : FAINT, sub[i]);
 	}
 	if (note_frames > 0)
@@ -1396,8 +1821,8 @@ static void draw_home(void)
 			played_ago(ago, sizeof ago, e->last, ui_now_s);
 		fit(ttl, sizeof ttl, F_SMALL, g->shown, 300);
 		snprintf(ln, sizeof ln, "%s " DOT " %s%s%s", ttl, plat_name[cont_p], ago[0] ? " " DOT " " : "", ago);
-		w = text_w(F_SMALL, "LAST PLAYED", 2) + 12 + text_w(F_SMALL, ln, 0);
-		x = text_ex(F_SMALL, 320 - w / 2, 352, 1.0f, 2, FAINT, "LAST PLAYED") + 10;
+		w = text_w(F_SMALL, "LAST PLAYED", 1) + 12 + text_w(F_SMALL, ln, 0);
+		x = text_ex(F_SMALL, 320 - w / 2, 352, 1.0f, 1, FAINT, "LAST PLAYED") + 10;	/* 0.97 test 7 */
 		text(F_SMALL, x, 352, DIM, ln);
 	}
 	legend_line();
@@ -1426,7 +1851,7 @@ static void draw_home(void)
 		int y0 = 116, h = 68 + 36 * cont_n, k;
 
 		sheet(96.0f, (float)y0, 544.0f, (float)(y0 + h));
-		text_centre(F_SMALL, 320, y0 + 14, 3, DIM, "CONTINUE");
+		text_centre(F_SMALL, 320, y0 + 14, 1, DIM, "CONTINUE");	/* 0.97 test 7 */
 		for (k = 0; k < cont_n; k++)
 		{
 			const game_t *g = &games[cont_pl[k]][cont_ix[k]];
@@ -1789,6 +2214,7 @@ unsigned ui_nav_sig(void)
 	h = h * 131u + (unsigned)home_sel;
 	h = h * 131u + (unsigned)sel;
 	h = h * 131u + (unsigned)(gm_mode * 16 + gm_pick);
+	h = h * 131u + (unsigned)pg_ask;	/* 0.97 test 4 */
 	h = h * 131u + (unsigned)(kx * 16 + ky);
 	h = h * 131u + (unsigned)(home_ask * 2 + home_yes) + (unsigned)(cont_open * 64 + cont_sel * 8);
 	h = h * 131u + (unsigned)n_mark + (unsigned)strlen(query) * 7u;
@@ -1859,6 +2285,7 @@ static void enter_list(int p)
 	plat = p;
 	query[0] = 0;
 	gm_mode = GM_BROWSE;
+	pg_from = 0;
 	filter(-1);
 	sel = sel_of[plat] < n_view ? sel_of[plat] : 0;
 	pos = (float)sel;
@@ -1882,6 +2309,19 @@ void ui_open_settings(void)
 {
 	screen = SCR_SETTINGS;
 	settings_open();
+}
+
+/* 0.97 test 4: "No" / Circle on the delete questions: back where they came from, the page's row as it was */
+static void ask_back(void)
+{
+	if (pg_from)
+	{
+		gm_mode = GM_PAGE;
+		gm_pick = pg_keep;
+		pg_from = 0;
+	}
+	else
+		gm_mode = GM_BROWSE;
 }
 
 int ui_pad(unsigned pressed, unsigned held)
@@ -2021,6 +2461,10 @@ int ui_pad(unsigned pressed, unsigned held)
 		search_pad(pressed);
 		return DO_NOTHING;
 	}
+	if (gm_mode == GM_PAGE)
+		pg_from = 0;	/* no question is up any more (or none came: the plan said no) */
+	if (gm_mode == GM_PAGE)
+		return n_view ? pg_pad(pressed) : (gm_mode = GM_BROWSE, DO_NOTHING);
 	if (gm_mode == GM_OPTIONS)
 	{
 		if (pressed & PAD_UP)
@@ -2048,11 +2492,11 @@ int ui_pad(unsigned pressed, unsigned held)
 		if (pressed & (PAD_LEFT | PAD_RIGHT))
 			gm_pick ^= 1;
 		if (pressed & (PAD_CIRCLE | PAD_TRIANGLE))
-			gm_mode = GM_BROWSE;
+			ask_back();	/* 0.97 test 4: back to the page it came from */
 		else if (pressed & PAD_CROSS)
 		{
 			if (!gm_pick)
-				gm_mode = GM_BROWSE;
+				ask_back();
 			else if (gm_mode == GM_ASK1)
 			{
 				gm_mode = GM_ASK2;
@@ -2062,6 +2506,7 @@ int ui_pad(unsigned pressed, unsigned held)
 			else if (frame - gm_at >= ASK2_ARM)
 			{
 				gm_mode = GM_BROWSE;
+				pg_from = 0;
 				sel_of[plat] = n_view ? view[sel] : 0;
 				return gm_many ? DO_DELMARKED : DO_DELETE;
 			}
@@ -2087,6 +2532,8 @@ int ui_pad(unsigned pressed, unsigned held)
 		jump_letter(-1);
 	if (pressed & PAD_R1)
 		jump_letter(1);
+	if (pressed & (PAD_L1 | PAD_R1))
+		strip_until = frame + 120;	/* 0.97 test 7: the A-Z strip shows for 2 s */
 	if (pressed & PAD_R2)
 	{
 		/* v0.67: mark this game (or take its mark off). A disc in the drive is copied on its own. */
@@ -2101,7 +2548,12 @@ int ui_pad(unsigned pressed, unsigned held)
 		}
 	}
 	if (pressed & PAD_SQUARE)
-		gm_options(vg(sel));
+	{
+		if (n_mark)
+			gm_options(vg(sel));	/* marked games: the menu, as before */
+		else
+			pg_open(vg(sel));	/* 0.97 test 4: one game: its page */
+	}
 	else if (pressed & PAD_TRIANGLE)
 	{
 		kx = ky = 0;

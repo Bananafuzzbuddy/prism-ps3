@@ -7,7 +7,7 @@
 #include "ui.h"
 
 #define VMC_DIR		"/dev_hdd0/savedata/vmc"
-#define MC_CARDS	8
+#define MC_CARDS	256	/* 0.97 test: every card file is LISTED (was 8, loaded); only the one on screen is read whole */
 #define MC_SAVES	48
 #define MC_VERTS	3000
 #define ICON_PX		128
@@ -50,12 +50,26 @@ typedef struct
 	int free_kb;
 	int n;
 	save_t saves[MC_SAVES];
+	/* 0.97 test: the list (vmc_load_all) and the 32 MB card (vmcbank.h) */
+	int loaded;		/* 1 = read whole (vmc_focus); 0 = only path, name and ps1 are known */
+	unsigned used;		/* 0.97 test 2: when it was last asked for (vmc_focus keeps the newest VMC_KEEP read) */
+	int bank, head;		/* a part of a complete 32 MB card: 1..4 and the index of its part 1; else 0, -1 */
 } card_t;
 
-extern card_t cards[MC_CARDS];
+extern card_t *cards;	/* 0.97 test: n_cards entries, A-Z */
 extern int n_cards;
 
-int  vmc_load_all(void);		/* every card in VMC_DIR; returns how many */
+int  vmc_load_all(void);		/* LISTS every card in VMC_DIR (nothing read); returns how many */
+/* 0.97 test: read cards[a] (and cards[b], b >= 0) whole; every other card's memory is given back. 0 = a was read */
+int  vmc_focus(int a, int b);
+/* 0.97 test 2: cards read whole are KEPT, up to VMC_KEEP; the one used longest ago is given back first.
+ * vmc_prefetch: read k ahead (1 = read now, 0 = already in memory); pin stays. */
+#define VMC_KEEP	6
+int  vmc_prefetch(int k, int pin);
+int  vmc_n_loaded(void);
+#ifndef __PPU__
+int  vmc_list_dir(const char *dir);	/* the PC tests: vmc_load_all for a folder of theirs */
+#endif
 int  vmc_load(card_t *c, const char *path);	/* one card file (also used by the PC tests) */
 void vmc_free(card_t *c);
 /* a whole file of a PS2 save (into a malloc'd buffer the caller frees); length in *len */
@@ -88,6 +102,9 @@ int  vmc_name_ok(const char *name, char *why, int why_n);	/* 0 = a card may be c
 int  vmc_same_name(const char *file, const char *name);
 int  vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_s, char *why, int why_n);
 int  vmc_rename(const char *dir, const char *old_file, const char *new_name, char *new_file, int new_file_n, char *why, int why_n);
+/* 0.97 test (vmcnew.c): a 32 MB card = four new 8 MB cards (vmcbank.h); a card's file moved to bak (kept[] = where) */
+int  vmc_new_bank(const char *dir, const char *base, unsigned long long unix_s, char *why, int why_n);
+int  vmc_delete_card(const char *dir, const char *file, const char *bak, char *kept, int kept_n, char *why, int why_n);
 int  vmc_xmb_note(const char *file);	/* 12-12: put the card on the XMB's list when it is next in front (vmcxmb.c) */
 /* the ECC the PS2 card keeps for each 128 bytes (checked against every written page of the
  * owner's three cards, 6327 of 6327) */

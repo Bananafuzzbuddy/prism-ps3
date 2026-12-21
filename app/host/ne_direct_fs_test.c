@@ -184,6 +184,16 @@ s32 sysFsUnlink(const char *path)
 }
 
 /* ---------------------------------------------------------------- ps2cap's console calls */
+/* 0.97 test: the 32 MB card's slot 1 (ps2cap.c, a console file): no card chosen here, the block goes as it is.
+ * ps2cap_card_put itself is tested in host/vmcbank_test.c */
+int ps2cap_card_apply(u8 *blk, const char *who, void (*say)(const char *fmt, ...))
+{
+	(void)blk;
+	(void)who;
+	(void)say;
+	return 0;
+}
+
 static int sent, sent_op;
 static u64 sent_n;
 static unsigned char sent_buf[NE_BOOTPARAM_SZ];

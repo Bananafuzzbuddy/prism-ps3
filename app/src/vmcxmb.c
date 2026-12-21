@@ -37,7 +37,7 @@ int vmc_xmb_note(const char *file)
 	char url[200], resp[256];
 	FILE *f;
 
-	if (chk.fw_num != FW_VSH_MODULES)
+	if (!(chk.fw_mods & FW_VMCREG))
 		return 1;	/* 12-17: not asked, nothing written or loaded */
 	if (!file || !*file || strchr(file, '/') || strchr(file, '\n') || strchr(file, '\r'))
 		return -1;

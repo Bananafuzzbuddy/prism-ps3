@@ -16,8 +16,11 @@ build() {   # $1 tag, $2 src dir, extra .c files after
   gcc -O1 -Wall -Wno-format-truncation -Wno-unused-result -Dfopen=fake_fopen -I"$HERE/stub_sysfs" -I"$HERE/stub_ne" -I"$HERE/stub" -I"$src" \
       "$HERE/ne_launch_test.c" "$B/launch_$tag.c" "$@" -o "$B/ne_launch_$tag" 2> "$B/build_$tag.txt" || { cat "$B/build_$tag.txt"; echo "BROKEN build $tag"; exit 3; }
 }
+GS_STUB=(); [ -f "$NEW/gamesetio.h" ] && GS_STUB=("$HERE/gs_stub_launch.c")	# 0.97 test 4: the per-game file stand-in
+[ -f "$NEW/nsrc_core.c" ] && GS_STUB+=("$NEW/nsrc_core.c" "$HERE/ng_stub_launch.c")	# 0.97 test 9: Network games
+[ -f "$NEW/usbhs.c" ] && GS_STUB+=("$NEW/usbhs.c")	# 0.97 test 13: USB 2.0 setting (file absent on the PC: off)
 build base "$BASE" "$BASE/ne_cfg.c" "$BASE/ne_gate.c" "$BASE/usbps2.c"
-build new "$NEW" "$NEW/ne_cfg.c" "$NEW/ne_gate.c" "$NEW/usbps2.c" "$NEW/ps2parts.c"
+build new "$NEW" "$NEW/ne_cfg.c" "$NEW/ne_gate.c" "$NEW/usbps2.c" "$NEW/ps2parts.c" "${GS_STUB[@]}"	# 0.97 test 4
 "$B/ne_launch_base" bc > "$B/bc_base.txt" || { echo "BROKEN base run"; exit 3; }
 "$B/ne_launch_new" bc > "$B/bc_new.txt" || { echo "BROKEN new run"; exit 3; }
 cases=$(grep -c "^== " "$B/bc_base.txt")

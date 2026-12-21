@@ -46,6 +46,17 @@ int main(void)
 	text("hdd, serial \"\": no id line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "", 1 }, 1,
 		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nsmap=1\ndma=1\nwifi=auto\n");
 
+	/* 0.97 test 13: usbhs=2 for a USB game with the setting on; never for an HDD or a network game */
+	text("usb, USB 2.0 on", (ne_launch_t){ 1, "/PS2ISO/MGS3D2.ISO", NE_CARRIER, "SLUS_212.43", 1, NULL, 1 }, 1,
+		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nusbhs=2\nid=SLUS_212.43\n"
+		"smap=1\ndma=1\nwifi=auto\n");
+	text("usb, USB 2.0 off: no key", (ne_launch_t){ 1, "/DVD/Game.iso", NE_CARRIER, "SLES-50000", 0, NULL, 0 }, 1,
+		"mode=iso\niso=/DVD/Game.iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nid=SLES-50000\n");
+	text("hdd with USB 2.0 set: no key", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", 1, NULL, 1 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/MGS3D2.ISO\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\n");
+	text("network game with USB 2.0 set: no key", (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, "ns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n", 1 }, 1,
+		"mode=iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\ntest=0\nid=SLUS_212.43\nns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n");
+
 	/* the module keeps 255 bytes of a path and DROPS a longer one (ne17 matched every title then): refused here */
 	memset(long255, 'L', sizeof long255);
 	memcpy(long255, "/dev_hdd0/PS2ISO/", 17);

@@ -29,6 +29,9 @@ CFLAGS=(-O2 -Wall -mcpu=cell -mhard-float -fmodulo-sched -ffunction-sections -fd
 # 0.93 (12-10): OPL_HW_M17=1 = the second package: the A01 gets the M17 carrier too (src/opl_core.c HW_ISO_*), version "0.93 M17-both"
 OPL_HW_M17="${OPL_HW_M17:-0}"
 if [ "$OPL_HW_M17" = 1 ]; then CFLAGS+=(-DOPL_HW_CARRIER_M17=1); fi
+# 0.97 release prep (Bananafuzzbuddy/manager 12-19): the four-part 32 MB card is OUT of the app unless PRISM_CARD32=1 (test only)
+PRISM_CARD32="${PRISM_CARD32:-0}"
+if [ "$PRISM_CARD32" != 1 ]; then CFLAGS+=(-DPRISM_NO_CARD32=1); else echo "PRISM_CARD32=1: TEST package (32 MB card), not for release"; fi
 # 12-05: option A's SELF library (the clean-room GPL-3.0 selfkit_cr; never lr/netemu/selfkit) and zlib for src/sk_crypto.c
 for f in "$HERE"/src/*.c "$TREE/lr_fs.c" "$HERE/../netemu/selfkit_cr/selfkit.c" \
          "$TP"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c; do
@@ -213,10 +216,13 @@ if [ "$NE_OWN" = 1 ]; then
     # 12-16: ne62wifi_v2 = ne56rel + Wi-Fi (a session), format NEPATCH2 (src/ne_own.c): carries no byte of Sony's, target ELF aca00501, SELF 344a56ae on the slim; gate 4 PASS (GATE4_RESULT.txt)
     # 12-16 later: ne63pad_v2 = ne62wifi + PS button and button force for DS4 / DualSense (Bananafuzzbuddy: into 0.96), target ELF 1c745d5c; an aca00501 slim sees Update (host/ne_update.sh)
     # 12-16 night: ne64dns_v2 = ne63pad + an unanswered DNS question over Wi-Fi is asked again (Bananafuzzbuddy: into 0.96 if the gate passes), target ELF b3b6ee8c
-    NP="$HERE/../netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch"
-    NP_SHA=a8d8777340c006cfa26305d59b8bcc0b18f1873617f194bad3087047fb1794f4
-    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne64dns.nepatch is not the built one ($NP_SHA)"; exit 1; }
-    cp "$NP" "$B/pkg/USRDIR/setup/ne64dns.nepatch"
+    # 0.97 (12-20, manager): ne72hs_v2 = the merged module (ne66ns network games + ne65bt pads + ne70/71uhs USB 2.0) + the
+    # headset-pause fix (a session, lr/netemu_rel_hs72, gate PASS, slim run PASS 12-20); base e92af025 -> target ELF 88b6a509.
+    # A b3b6ee8c (0.96) slim sees Update: PRISM_KEYS needed again.
+    NP="$HERE/../netemu_rel_hs72/rel_ne72hs/ne72hs_v2.nepatch"
+    NP_SHA=609f5a7624c649c95449bd31523d5e0a22b483dd14869f3a66a258cf31b2a5b1
+    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne72hs.nepatch is not the built one ($NP_SHA)"; exit 1; }
+    cp "$NP" "$B/pkg/USRDIR/setup/ne72hs.nepatch"
     # 0.95.1 (12-15): the patch file is PINNED (0.95's). It came from the live lr/netemu/cheats folder before, and a bench change
     # there (Area 51, 12-14, never in any notes) got into RC1 and RC2. A new patch = a new pinned copy here, with its credit.
     # 0.95.2: + Area 51 (USA) Online, SLUS_205.95, by Adm Cristian (PS2 Online list; credited in NOTICE.md and THANKS.md)

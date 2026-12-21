@@ -63,6 +63,12 @@ typedef struct
 	u64 free;
 } dev_t_;
 
+/* 0.97 test 9b (Play from disc, lr/netemu_disc_ne62/RIP_THEN_PLAY_DESIGN_2026-12-19.md): the PS2 disc goes to the hard
+ * disk with no question, a disc already copied there is not copied again, and rip_out names the image to start */
+static int rip_auto;
+static char rip_out[300];
+#define RIP_HDD	1	/* devs[1] = /dev_hdd0 */
+
 static dev_t_ devs[] = {
 	{ "/dev_sd", "SD card", 1, 0, 0 },
 	{ "/dev_hdd0", "Internal hard disk", 0, 0, 0 },
@@ -1054,9 +1060,19 @@ int rip_disc(unsigned (*pad)(void), char *msg, int msg_n)
 			 * v0.32's own drive command had frozen the console, and without the drive reset the
 			 * console gave Prism no sector of a PS2 disc (prism_disc.log 11-23). */
 			logf_("a %s disc: %s [%s]", pp == P_PS2 ? "PS2" : "PS1", ptitle, pid);
+			if (rip_auto && pp != P_PS2)
+			{
+				snprintf(msg, msg_n, "That is a PS1 disc: only PS2 discs are copied to the hard disk here");
+				goto out;
+			}
 			rip_ps_image(pp, disc_ps_type(), msg, msg_n);
 			goto out;
 		}
+	}
+	if (rip_auto)
+	{
+		snprintf(msg, msg_n, "No PS2 disc in the drive (put it in, wait a few seconds, try again)");
+		goto out;
 	}
 	logf_("read the disc's PARAM.SFO");
 	if (sfo_key(BD "/PS3_GAME/PARAM.SFO", "TITLE_ID", tid, sizeof tid) || strlen(tid) != 9)
@@ -1142,6 +1158,18 @@ int rip_disc(unsigned (*pad)(void), char *msg, int msg_n)
 out:
 	logf_("result: %s", msg);
 	return 0;
+}
+
+/* 0.97 test 9b: Play from disc. 0 = path holds the image on the hard disk (copied now, or already there); else msg says why not */
+int rip_play_disc(unsigned (*pad)(void), char *path, int path_n, char *msg, int msg_n)
+{
+	rip_auto = 1;
+	rip_out[0] = 0;
+	msg[0] = 0;
+	rip_disc(pad, msg, msg_n);
+	rip_auto = 0;
+	snprintf(path, (size_t)path_n, "%s", rip_out);
+	return rip_out[0] ? 0 : -1;
 }
 
 /* v0.37: one file into the card's exFAT part (exfat_w.c through exfat_card.c): the writer checks the

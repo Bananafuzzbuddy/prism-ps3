@@ -305,7 +305,7 @@ int xmb_gate(const xmb_ops_t *o)
 const char *xmb_gate_why(int gate)
 {
 	return gate == XG_OK ? "" : gate == XG_WEBMAN ? "Not available: webMAN MOD is needed (without it autoexec.bat never runs)."
-		: "Only tested on 4.93 CEX Cobra 8.5 (Evilnat): On shows a warning first.";
+		: "Only tested on 4.93 PEX Cobra 8.5 (Evilnat): On shows a warning first.";
 }
 
 /* ---- the state, On, Off ---- */

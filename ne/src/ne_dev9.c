@@ -42,6 +42,7 @@
 #include "ne_cht.h"
 #include "ne_entry.h"
 #include "lr.h"
+#include "ne_tcp.h"
 
 #define SLOT_STOP	0xB241C0ULL
 #define LS_REQ		0x2C090ULL
@@ -368,12 +369,22 @@ void ne_dev9_wl_rx(const u8 *f, u32 n)
 	unlock(msr);
 }
 
+int ne_dev9_on(void)
+{
+	return X != 0;
+}
+
+static volatile int polling;	/* ne66ns: one poll at a time (the timer's, the reader's): the loser skips this round */
+
 void ne_dev9_poll(void)
 {
-	int n, lvl;
+	int n, lvl, locked;
 	u64 msr;
 
 	if (!X)
+		return;
+	locked = ne_ns_active;			/* the try-lock exists only for net mode: with ne_ns_active 0 this is tree65's function */
+	if (locked && __sync_lock_test_and_set(&polling, 1))
 		return;
 	while (txq_r != txq_w && !ne_wl_up())	/* W7: on Wi-Fi ne_wl.c takes them (ne_dev9_wl_tx) */
 	{
@@ -403,6 +414,8 @@ void ne_dev9_poll(void)
 	{
 		const u8 *f = X->rx;		/* ne_net_rx_poll has dropped the card's 2 bytes already */
 
+		if (ne_ns_active && ne_ns_rx(f, (u32)n))	/* ne66ns: ARP / IPv4 for nsip are the ps3netsrv client's, never the guest's */
+			continue;
 		if (n < 14 || !for_us(f) || ne_wl_up())
 		{
 			ne_dev9.rx_other++;
@@ -427,6 +440,8 @@ void ne_dev9_poll(void)
 		*(volatile u32 *)SPE0_SNR1 = IRQ_DEV9;
 		ne_dev9.irq_again++;
 	}
+	if (locked)
+		__sync_lock_release(&polling);
 }
 
 /* Arm timer 13 from a thread context (MECHA: netemu's own threads sleep through the same timer API, so they run on

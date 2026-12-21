@@ -34,7 +34,7 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
 - Help pages on the console (Settings, Help).
 - Optional, off by default: **Prism face at start-up** (Settings). Prism's games full screen right after you sign
   in and when you come back from a game, instead of the XMB, and a game started from it goes straight in. L1 + R1
-  opens the real XMB. **Tested only on the one console below (Evilnat 4.93 CEX, Cobra 8.5).** Elsewhere Prism
+  opens the real XMB. **Tested only on the one console below (Evilnat 4.93 PEX, Cobra 8.5).** Elsewhere Prism
   warns first: it may freeze the XMB at start-up. **Hold L1 while signing in to keep it off for that start.**
 - OPL's PAD emulator (**experimental**): a PS3 controller or guitar as a PS2 pad, per game in OPL's game options.
 - The PS button menu in OPL games: the PS button on a DS3 or DS4 (and a USB headset's levels) during a game started
@@ -53,6 +53,10 @@ Prism can install a patched version of your console's own PS2 emulator (netemu),
 - PS2 games from the internal drive or USB storage
 - The PS button on a DS4 and a DualSense, for the PS button menu
 - DS4 buttons in PS2 games that read button pressure, such as Metal Gear Solid 3
+- New in 0.97: PS2 games from your PC or NAS over the network (ps3netsrv, Ethernet only; [NETWORK_GAMES.md](NETWORK_GAMES.md)), USB 2.0 speed for PS2 games
+  on a USB drive (experimental, off until you turn it on), wireless DS4 and DualSense (Settings, Bluetooth pad support), and disc copy (X on a PS2 disc copies
+  it to the hard drive once, then starts that copy; the game does not play from the disc itself yet). A USB headset on a hub no longer slows
+  games down, including games that use its microphone.
 
 **Limits:**
 - Evilnat 4.93 only (tested on PEX): Prism checks the netemu itself and changes nothing on any other. How to
@@ -63,6 +67,10 @@ Prism can install a patched version of your console's own PS2 emulator (netemu),
 - With a USB keyboard plugged in, game audio can lag a bit more (seen in SOCOM II with a headset). Unplug the keyboard
   if the game doesn't need it.
 - Installing it writes to your console's flash memory and needs a USB stick with your keys. You can remove it from Settings.
+- Network games need an Ethernet cable and one free address on your network for the streaming module; one game at a
+  time per PS3. Tested on one slim.
+- With USB 2.0 speed on, a USB headset can drop a few microphone packets in the first ~10 seconds of a game started
+  from USB, while Prism takes the USB drive over. It works normally after that.
 - Not every game or device has been tested.
 
 ### Bluetooth DS4 (experimental)
@@ -77,7 +85,7 @@ On a CECHA, CECHB, CECHC or CECHE, a DS4 can be used over Bluetooth in PS2 games
 - CECHA / CECHB (new in 0.96): limited testing. On a tester's CECHA a DS4 connected on the second try and a DualSense worked, with an
   earlier test build. Please report how it goes.
 - Only for games started through Prism's OPL entry: not for games Prism starts directly.
-  Other PS3 models: future implementation.
+  Other PS3 models (with the netemu patch): wireless pads work in PS2 games under netemu with Settings, Bluetooth pad support on, new in 0.97 (tested with a DS4 v2 on one slim; DualSense expected, not yet tested with this release).
 - Tested on one console with two DS4s (v2) at once in one game (WWE), with the PS button menu.
 - A DS4 paired with another console (a PS4 too) has to be paired with this PS3 again.
 - A DualSense Edge and a standard DualSense also worked, in our test on one console.
@@ -113,7 +121,7 @@ Early. Prism has been made and tested on **two** consoles:
 
 Testers have also run it on a CECHA01 and a CECHC01 (see [THANKS.md](THANKS.md)). It does not refuse older custom firmware, but nobody has tried it there: on
 anything else you are the first, and it may not work. If you use 0.95 or 0.95.1 on firmware other than 4.93, please
-update to 0.96: the release notes say why. Read the terms, and "Older firmware" in
+update to 0.96 or later: the 0.96 release notes say why. Read the terms, and "Older firmware" in
 [INSTALL.md](INSTALL.md).
 
 What has been tried so far: [COMPATIBILITY.md](COMPATIBILITY.md). Tried a game or a feature yourself?

@@ -61,4 +61,6 @@ const char *psp_game_key(const game_t *g);		/* its DISC_ID, else its file name *
 int  psp_launcher_pref(const char *key);		/* key NULL = the default; 0 = none set */
 int  psp_launcher_for(const game_t *g);			/* the one it will use; g NULL = the default's; 0 = none installed */
 int  psp_launcher_set(const char *key, int pref);	/* key NULL = the default; pref 0 = remove */
+int  psp_launcher_game(const game_t *g);		/* 0.97 test 4: the game's own choice (settings file pspl=), 0 none */
+int  psp_launcher_set_game(const game_t *g, int pref);	/* 0.97 test 4: pref 0 = back to the default; 0 = saved */
 #endif

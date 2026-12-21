@@ -9,5 +9,5 @@ gcc -std=gnu99 -O1 -g ${SAN--fsanitize=address,undefined -fno-sanitize-recover=u
   "$H/ne_own_patch2_test.c" "$A/src/sk_crypto.c" "$NE/selfkit_cr/selfkit.c" "$TP"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c \
   "$TP/BearSSL/build_host/libbearssl.a" -o "$T/t" || { echo BROKEN build; exit 3; }
 K="$SW/ps3tools/ps3tools/tools/scetool/data"
-set -- "$SW/re/work/ps2_netemu.elf" "$W/../netemu_rel_wifi_dns/rel_ne64dns/ne64dns_v2.nepatch" $([ "$2" = full ] && echo x)
+set -- "$SW/re/work/ps2_netemu.elf" "$W/../netemu_rel_hs72/rel_ne72hs/ne72hs_v2.nepatch" $([ "$2" = full ] && echo x)
 if [ "$3" = x ]; then "$T/t" "$1" "$2" "$K/keys" "$K/ldr_curves" "$NE/backup/flash_before_ne_192-168-40-17_20261202_233848.self" "$W/out/ps2_netemu_ne.self"; else "$T/t" "$1" "$2"; fi

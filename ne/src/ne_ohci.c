@@ -1044,6 +1044,9 @@ int ne_ohci_due(const ne_ohci *o, uint64_t now_us)
 		return 0;
 	if (o->idle_ms <= 1 || now_us - o->next_frame_us >= (uint64_t)(o->idle_ms - 1) * 1000)
 		return 1;
+	/* ne72: busy or not, a frame waits for its batch unless the guest kicked a control / bulk list */
+	if (o->batch_ms > 1 && now_us - o->next_frame_us < (uint64_t)(o->batch_ms - 1) * 1000 && !(o->status & (ST_CLF | ST_BLF)))
+		return 0;
 	/* ne45: a frame is due; it waits only if nothing is going on: no register write, no list the guest kicked, no
 	 * frame interrupt asked for, no done TDs to hand back, no TD retired lately */
 	if (o->kick)

@@ -45,9 +45,19 @@ int ne_cfg_text(char *out, int n, const ne_launch_t *l)
 	/* test=0 (12-03, the slim): the module's USB speed test is ON unless the cfg turns it off (lr/netemu mod_main.c cfg:
 	 * test_mb 16, six 16 MB reads in setup). The bench's cfg always said test=0; Prism's did not, and the first 16 MB
 	 * took 21 s on the slim: netemu's disc window (~26.9 s) ran out and every start quit with 80028F17 */
-	if (l->usb)
-		k = snprintf(out, (size_t)n, "mode=iso\niso=%s\ncarrier=%s\nwait=%d\ntest=0\n%s%s%s%s", l->dev_path, l->mounted, NE_WAIT_MS,
-			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");
+	if (l->ns_keys)
+	{
+		/* Network source: the image comes from ps3netsrv (ne66ns). No iso= (the module would look for it on a USB drive if net
+		 * mode stayed off; without it a refused net mode plays the carrier, never another file) and no wait= (no device) */
+		if (l->usb || strncmp(l->ns_keys, "ns=", 3) || !strstr(l->ns_keys, "\nnsfile=") || !strstr(l->ns_keys, "\nnsip=") ||
+			l->ns_keys[strlen(l->ns_keys) - 1] != '\n')
+			return -3;
+		k = snprintf(out, (size_t)n, "mode=iso\ncarrier=%s\ntest=0\n%s%s%s%s%s", l->mounted,
+			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->ns_keys, l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");
+	}
+	else if (l->usb)
+		k = snprintf(out, (size_t)n, "mode=iso\niso=%s\ncarrier=%s\nwait=%d\ntest=0\n%s%s%s%s%s", l->dev_path, l->mounted, NE_WAIT_MS,
+			l->usbhs ? "usbhs=2\n" : "", id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");
 	else
 		k = snprintf(out, (size_t)n, "mode=net\ncarrier=%s\n%s%s%s%s", l->mounted,
 			id ? "id=" : "", id ? id : "", id ? "\n" : "", l->online ? "smap=1\ndma=1\nwifi=auto\n" : "");

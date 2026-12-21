@@ -13,6 +13,7 @@
 #define WHERE_DISC	11
 #define WHERE_MS	12	/* v0.48: the Memory Stick slot */
 #define WHERE_CF	13	/* v0.48: the CompactFlash slot */
+#define WHERE_NET	14	/* 0.97 test 9: a PS2 game on a ps3netsrv server (netgames.h); path "net:<dir>/<name>" */
 /* 0.86: an entry of the PS2 list that is not a game: OPL for Prism, serving one card slot's PS2 games (opl_core.h). Like
  * a disc (kind >= 4) it has no file of its own to copy, delete or mark; the screens give it its own words */
 #define KIND_OPL	6

@@ -11,6 +11,11 @@ Console: a CECH-20xx slim on Evilnat 4.93 PEX.
 
 | Game | Prism version | Source | Result |
 |---|---|---|---|
+| Tiny Tees | 0.97 test build | Network (ps3netsrv on a PC, Ethernet) | Worked |
+| SOCOM II | 0.97 test build | Internal hard drive | Worked. Online through PSRewired, set by the game page's Server row |
+| Call of Duty 3 | 0.97 test build | USB drive, USB 2.0 speed on | Worked. About 27 MB/s, no stutter |
+| SOCOM U.S. Navy SEALs | 0.97 test build | USB drive, USB 2.0 speed on | Worked. USB headset on a hub, voice chat worked |
+| Metal Gear Solid 3: Subsistence, disc 2 | 0.97 test build | Disc copy, then started from the hard drive | Worked |
 | SOCOM II | 0.96 test build | Internal hard drive | Worked. Online over LAN |
 | SOCOM II | 0.96 test 3 | Internal hard drive | Worked. Online over Wi-Fi (three runs with this netemu patch; earlier test builds could stop with DNAS error -611) |
 | SOCOM II | Test build before 0.95 | Internal hard drive | Worked. USB headset: game sound, chat and microphone |
@@ -38,6 +43,7 @@ On this console a PS2 game start sometimes stays on a black screen: see [issue 7
 
 | Feature | Console | Prism version | Result |
 |---|---|---|---|
+| A USB headset on a hub, with its microphone on, no longer slows the game (Tiny Tees from the network; SOCOM U.S. Navy SEALs from USB) | CECH-20xx slim | 0.97 test build | Worked |
 | Copy a PS2 disc to a FAT32 USB drive (3.0 GB) | CECH-20xx slim | 0.96 test build | Worked |
 | Copy a PS2 game over 4 GB from the hard drive to a FAT32 USB drive, and back | CECH-20xx slim | 0.96 test build | Worked |
 | Update the PS2 netemu patch from an older Prism | CECH-20xx slim | 0.96 test 3 | Worked |

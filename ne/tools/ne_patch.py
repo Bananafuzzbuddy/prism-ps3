@@ -70,6 +70,9 @@ CALLS += [(s, 0x27E538, "ne_tr_pmlabel") for s in PM_LABEL_SITES]
 # fills the 12 pressure halfwords of a no-pressure (0x74) record. It needs no module and no cfg.
 PADREAD = 0xD0BAC
 CALLS.append((0xBC240, PADREAD, "ne_tr_padread"))
+# ne65bt (MODULE_SPEC part B): netemu's pad bring-up thread calls 0xBB6B8 (the PS3's own pads: start-list loop) at 0xBAAA0, before it sets the "pads ready"
+# byte at 0xBAAB4. The loader's entry registers the pads of /tmp/prism_pads.bin around that call (scrub before it, key + record stores after it).
+CALLS.append((0xBAAA0, 0xBB6B8, "ne_tr_padreg"))
 # ABI 4 (ne17, 12-01): every `bl 0xb8f8c` (netemu's usleep) in netemu's USB code. The console's ~14 s from usbd's start
 # to the first device is hub/port sequencing with fixed 0.1-0.5 s waits (re_notes D2); the module counts each by site
 # and may shorten it (cfg usbms= / usbsite=). build checks this list against a scan of the mule ELF (USB_CODE range).
@@ -270,8 +273,8 @@ def cmd_pack(out=None):
     hooks = struct.unpack(">7Q", raw[32:88])
     data_lma, data_vma, data_size, bss_vma = struct.unpack(">4Q", raw[120:152])
     check(magic == 0x50524E454D4F4431, "module magic PRNEMOD1")
-    check(abi == 5, "module ABI 5 (code in flash, data in netemu's data area, jit / usleep / PS-menu hooks)")
-    hooks = hooks + struct.unpack(">4Q", raw[152:184])          # ABI 3 jit, 4 usl, 5 pmk pml: checked like the hooks
+    check(abi == 6, "module ABI 6 (code in flash, data in netemu's data area, jit / usleep / PS-menu hooks, btp pad registration)")
+    hooks = hooks + struct.unpack(">5Q", raw[152:192])          # ABI 3 jit, 4 usl, 5 pmk pml, 6 btp: checked like the hooks
     check(size == len(raw), "header size %x == file %x" % (size, len(raw)))
     check(MOD_BASE + size <= MOD_END, "image end %x <= %x (inside the read-only text gap)" % (MOD_BASE + size, MOD_END))
     check(MOD_BASE <= data_lma and data_lma + data_size <= MOD_BASE + size, ".data load copy %x+%x inside the image" % (data_lma, data_size))

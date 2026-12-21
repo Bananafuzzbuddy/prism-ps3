@@ -178,6 +178,7 @@ static int own_stale(void)
 	return stale;
 }
 
+
 int ne_prism_state(void)
 {
 	int k;

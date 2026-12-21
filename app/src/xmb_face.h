@@ -62,7 +62,7 @@ enum { XG_OK = 0, XG_VSH = 1, XG_WEBMAN = 2 };
 #define XMB_L1_LINE	"Hold L1 while signing in to keep the face off for that start."
 /* for an untested VSH (Bananafuzzbuddy's words 12-04, corrected by the coordinator the same night: mod39 removes its marker once its
  * first face has been up 3 s (mod39.c MARKER_TB), so only a hang before that keeps it from loading at the next start) */
-#define XMB_WARN_LINE	"Only tested on 4.93 CEX Cobra 8.5 (Evilnat). On other system software it may freeze the XMB at " \
+#define XMB_WARN_LINE	"Only tested on 4.93 PEX Cobra 8.5 (Evilnat). On other system software it may freeze the XMB at " \
 			"start-up. If that happens, restart; if it happens again, hold L1 while signing in, then turn it off here."
 
 typedef struct

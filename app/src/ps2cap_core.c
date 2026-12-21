@@ -1,5 +1,6 @@
 /* See ps2cap_core.h. No console calls here: host/ps2cap_test.py builds this file on the PC. */
 #include <string.h>
+#include <strings.h>
 #include "ps2cap_core.h"
 #include "sha256.h"
 
@@ -232,4 +233,38 @@ void ps2cap_rows(const u8 *blk, u8 rows[PS2CAP_ROWS][32])
 		sha256_add(&s, blk + 16 * r, (unsigned long long)len);
 		sha256_end(&s, rows[r]);
 	}
+}
+
+/* 0.97 test (the 32 MB card, vmcbank.h): slot 1's card name set to file. A name the block's own check would refuse
+ * (empty, 0x80 or longer, not printable, '/', "." or "..") is refused here: -1, blk unchanged. Slot 2 holding the
+ * SAME card (any case) is emptied, so no emulator opens one file twice: 1. Else 0. */
+int ps2cap_card_put(u8 *blk, const char *file)
+{
+	size_t l = file ? strlen(file) : 0, i;
+	char s2[0x81];
+
+	if (!l || l >= 0x80 || strchr(file, '/') || !strcmp(file, ".") || !strcmp(file, ".."))
+		return -1;
+	for (i = 0; i < l; i++)
+		if ((u8)file[i] < 0x20 || (u8)file[i] > 0x7E)
+			return -1;
+	memset(blk + 0x11E, 0, 0x80);
+	memcpy(blk + 0x11E, file, l);
+	memcpy(s2, blk + 0x19E, 0x80);
+	s2[0x80] = 0;
+	if (s2[0] && !strcasecmp(s2, file))
+	{
+		memset(blk + 0x19E, 0, 0x80);
+		return 1;
+	}
+	return 0;
+}
+
+/* the two slot names of a block (each up to its NUL, at most 0x7F characters) */
+void ps2cap_slot_names(const u8 *blk, char n1[0x81], char n2[0x81])
+{
+	memcpy(n1, blk + 0x11E, 0x80);
+	n1[0x80] = 0;
+	memcpy(n2, blk + 0x19E, 0x80);
+	n2[0x80] = 0;
 }

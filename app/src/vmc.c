@@ -5,13 +5,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #ifdef __PPU__
 #include <lv2/sysfs.h>
 #endif
 #include "vmc.h"
+#include "vmcbank.h"	/* 0.97 test */
 
-card_t cards[MC_CARDS];
+card_t *cards;	/* 0.97 test: grown as needed (was card_t cards[8], every one read whole: 8 x 8.65 MB) */
 int n_cards;
+static int cap_cards;
 
 static u32 le32(const u8 *p)
 {
@@ -568,12 +571,165 @@ u8 *vmc_read_file(card_t *c, const save_t *s, const char *name, u32 *len)
 	return out;
 }
 
-#ifdef __PPU__
 static int name_cmp_ci(const void *a, const void *b)
 {
 	return strcasecmp(((const card_t *)a)->name, ((const card_t *)b)->name);
 }
 
+/* a card's memory given back; what the list knows of it stays */
+static void unload(card_t *c)
+{
+	char path[sizeof c->path], name[sizeof c->name];
+	int ps1 = c->ps1, bank = c->bank, head = c->head;
+
+	if (!c->loaded && !c->raw)
+		return;
+	memcpy(path, c->path, sizeof path);
+	memcpy(name, c->name, sizeof name);
+	vmc_free(c);
+	memcpy(c->path, path, sizeof path);
+	memcpy(c->name, name, sizeof name);
+	c->ps1 = ps1;
+	c->bank = bank;
+	c->head = head;
+}
+
+/* 0.97 test 2 (Bananafuzzbuddy 12-17: "every L1/R1 card switch shows the full reading screen, janky"): the cards read whole
+ * are kept, up to VMC_KEEP (8.65 MB each; 0.96 held up to 8 whole). The one used longest ago goes first; a card
+ * asked for now (pin) never goes. */
+static unsigned use_clock;
+
+static int keep(int k, int pin1, int pin2)
+{
+	int i, n = 0, got = 0;
+
+	if (k < 0 || k >= n_cards)
+		return -1;
+	if (!cards[k].loaded)
+	{
+		int bank = cards[k].bank, head = cards[k].head;
+		char path[sizeof cards[k].path];
+
+		memcpy(path, cards[k].path, sizeof path);
+		got = vmc_load(&cards[k], path);	/* sets path, name, ps1 again */
+		cards[k].bank = bank;
+		cards[k].head = head;
+		cards[k].loaded = 1;
+	}
+	else
+		got = 0;	/* as before: already in memory */
+	cards[k].used = ++use_clock;
+	for (i = 0; i < n_cards; i++)
+		n += cards[i].loaded;
+	while (n > VMC_KEEP)
+	{
+		int old = -1;
+
+		for (i = 0; i < n_cards; i++)
+			if (cards[i].loaded && i != k && i != pin1 && i != pin2 && (old < 0 || cards[i].used < cards[old].used))
+				old = i;
+		if (old < 0)
+			break;
+		unload(&cards[old]);
+		n--;
+	}
+	return got;
+}
+
+int vmc_focus(int a, int b)
+{
+	if (b >= 0 && b != a)
+		keep(b, a, -1);
+	return keep(a, b, -1);
+}
+
+int vmc_prefetch(int k, int pin)
+{
+	if (k < 0 || k >= n_cards || cards[k].loaded)
+		return 0;
+	keep(k, pin, -1);
+	if (pin >= 0 && pin < n_cards)
+		cards[pin].used = ++use_clock;	/* the card on screen stays the newest */
+	return 1;
+}
+
+int vmc_n_loaded(void)
+{
+	int i, n = 0;
+
+	for (i = 0; i < n_cards; i++)
+		n += cards[i].loaded;
+	return n;
+}
+
+/* after the list is sorted: the 32 MB cards (vmcbank.c) */
+static void mark_banks(void)
+{
+	const char **nm = (const char **)malloc(sizeof(char *) * (size_t)(n_cards + 1));
+	int *p1 = (int *)malloc(sizeof(int) * (size_t)(n_cards + 1)), *bk = (int *)malloc(sizeof(int) * (size_t)(n_cards + 1));
+	int *hd = (int *)malloc(sizeof(int) * (size_t)(n_cards + 1)), i;
+
+	if (nm && p1 && bk && hd)
+	{
+		for (i = 0; i < n_cards; i++)
+		{
+			nm[i] = cards[i].name;
+			p1[i] = cards[i].ps1;
+		}
+		vmc_bank_mark(nm, p1, n_cards, bk, hd);
+		for (i = 0; i < n_cards; i++)
+		{
+			cards[i].bank = bk[i];
+			cards[i].head = hd[i];
+		}
+	}
+	else
+		for (i = 0; i < n_cards; i++)
+		{
+			cards[i].bank = 0;
+			cards[i].head = -1;
+		}
+	free(nm);
+	free(p1);
+	free(bk);
+	free(hd);
+}
+
+/* one directory entry into the list (no file is read). 0.97 test: no limit of 8 */
+static void list_add(const char *dir, const char *file)
+{
+	size_t l = strlen(file);
+	card_t *c;
+	char *dot;
+
+	if (l < 5 || l >= sizeof c->name || (strcasecmp(file + l - 4, ".VM2") && strcasecmp(file + l - 4, ".VM1")) || n_cards >= MC_CARDS)
+		return;	/* (a name too long for the list is left out, never cut short) */
+	if (n_cards == cap_cards)
+	{
+		int nc = cap_cards ? cap_cards * 2 : 16;
+		card_t *g = (card_t *)realloc(cards, sizeof(card_t) * (size_t)nc);
+
+		if (!g)
+			return;
+		cards = g;
+		cap_cards = nc;
+	}
+	c = &cards[n_cards++];
+	memset(c, 0, sizeof *c);
+	if (snprintf(c->path, sizeof c->path, "%s/%s", dir, file) >= (int)sizeof c->path)
+	{
+		n_cards--;
+		return;
+	}
+	memcpy(c->name, file, l + 1);
+	dot = strrchr(c->name, '.');
+	c->ps1 = dot && dot[3] == '1';
+	if (dot)
+		*dot = 0;
+	c->head = -1;
+}
+
+#ifdef __PPU__
 int vmc_load_all(void)
 {
 	sysFSDirent e;
@@ -586,20 +742,32 @@ int vmc_load_all(void)
 	n_cards = 0;
 	if (sysFsOpendir(VMC_DIR, &fd) != 0)
 		return 0;
-	while (sysFsReaddir(fd, &e, &rd) == 0 && rd > 0 && n_cards < MC_CARDS)
-	{
-		char path[200];
-		size_t l = strlen(e.d_name);
-
-		if (l < 5 || (strcasecmp(e.d_name + l - 4, ".VM2") && strcasecmp(e.d_name + l - 4, ".VM1")))
-			continue;
-		snprintf(path, sizeof path, "%s/%s", VMC_DIR, e.d_name);
-		if (vmc_load(&cards[n_cards], path) == 0 || cards[n_cards].raw)
-			n_cards++;
-	}
+	while (sysFsReaddir(fd, &e, &rd) == 0 && rd > 0)
+		list_add(VMC_DIR, e.d_name);	/* 0.97 test: every card, listed by name first; was: the first 8 in the folder's order, read whole */
 	sysFsClosedir(fd);
-	/* PS2 cards first, then PS1, A-Z within */
 	qsort(cards, n_cards, sizeof(card_t), name_cmp_ci);
+	mark_banks();
+	return n_cards;
+}
+#else
+/* the PC tests: the same list from a folder of their own */
+#include <dirent.h>
+int vmc_list_dir(const char *dir)
+{
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	int i;
+
+	for (i = 0; i < n_cards; i++)
+		vmc_free(&cards[i]);
+	n_cards = 0;
+	if (!d)
+		return 0;
+	while ((e = readdir(d)))
+		list_add(dir, e->d_name);
+	closedir(d);
+	qsort(cards, n_cards, sizeof(card_t), name_cmp_ci);
+	mark_banks();
 	return n_cards;
 }
 #endif

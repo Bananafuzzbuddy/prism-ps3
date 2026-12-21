@@ -27,5 +27,6 @@ int  ne_net_tx(const u8 *frame, u32 len);
 void ne_net_udp(const char *msg, int len);
 int  ne_net_rx_start(void);
 int  ne_net_rx_poll(u8 *out, u32 max);
+int  ne_net_rx_pending(void);	/* ne66ns: 1 = the next RX descriptor holds a frame (no copy, no state change) */
 
 #endif

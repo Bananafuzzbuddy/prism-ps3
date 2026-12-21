@@ -81,7 +81,7 @@ int main(int c, char **v)
 		size_t en, pn; uint8_t *el = rd(v[1], &en), *pa = rd(v[2], &pn), b[20], t[20], d[20], *q; uint32_t sz; char hx[41]; struct sk_crypto cr; struct skc_ctx *cx = calloc(1, sizeof *cx);
 		skc_provider(&cr, cx);
 		ok("the real patch checks", !ne_own_patch_check(pa, pn, b, t, &sz) && sz == en); cr.sha1(cr.ctx, el, en, d); ok("its base is the stock ELF", !memcmp(b, d, 20));
-		q = malloc(en); memcpy(q, el, en); apply(q, pa); cr.sha1(cr.ctx, q, en, d); ok("applied = its target", !memcmp(t, d, 20)); ne_own_patch_target_hex(pa, pn, hx); ok("the target is b3b6ee8c", !strncmp(hx, "b3b6ee8c", 8));
+		q = malloc(en); memcpy(q, el, en); apply(q, pa); cr.sha1(cr.ctx, q, en, d); ok("applied = its target", !memcmp(t, d, 20)); ne_own_patch_target_hex(pa, pn, hx); ok("the target is 88b6a509", !strncmp(hx, "88b6a509", 8));
 		memcpy(q, el, en); q[0x88a1b0] ^= 1; cr.sha1(cr.ctx, q, en, d); ok("bytes not there (1 bit off): another base sha1, so refused before anything is written", memcmp(b, d, 20) != 0);
 		if (c > 6)
 		{

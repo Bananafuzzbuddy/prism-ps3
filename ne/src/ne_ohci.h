@@ -86,6 +86,10 @@ typedef struct
 	/* ne45: each ne_ohci_frames call costs the guest an IOP pause. While nothing moves, the frames run idle_ms at a time
 	 * (the frame number then lags by up to that; nothing is skipped). 0 / 1 = every frame, as before */
 	uint32_t idle_ms;
+	/* ne72: while the port is busy (the game's iso / interrupt TDs queued every frame) the frames still run batch_ms at a
+	 * time, so the IOP is paused ~1/batch_ms as often (097t13 netB: ~500 pauses/s with a headset on a hub). A control /
+	 * bulk list the guest kicked (enumeration) is still served at once. 0 / 1 = every frame, as before */
+	uint32_t batch_ms;
 	volatile uint32_t kick;		/* a register write since the last call (stop handler's side) */
 	uint64_t busy_us;		/* the last time there was work */
 } ne_ohci;

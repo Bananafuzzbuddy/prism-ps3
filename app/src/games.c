@@ -22,6 +22,8 @@ int lr_fs_cat_where(u32 i, int *exfat, u32 *part);	/* lr_fs.c, LR_APP (v0.73) */
 #include "opl.h"	/* 0.86: OPL for Prism's entries; its carrier is never listed */
 #include "usbps2.h"	/* 0.87: PS2 games on a USB drive: PS2ISO, DVD, CD; FAT32 and exFAT */
 #include "ps2parts.h"	/* 12-16: in parts on FAT32 */
+#include "check.h"
+#include "netgames.h"	/* 0.97 test 9: Network games */
 int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
 int lr_fs_list_opl(void);	/* lr_fs.c, LR_APP (0.87): CD / DVD / PS2PRISM / PS2ISO, whole .iso / .zso / .bin */
 
@@ -856,6 +858,10 @@ void games_scan(void)
 	/* 0.86: OPL for Prism (opl_core.h), on a CECHA / CECHB / CECHC / CECHE whose package carries OPL. 0.87 (G12, Bananafuzzbuddy
 	 * 12-01): ONE entry, shown when a card read holds a game OPL lists (scan_ps2 opl_card_holds_game). In GAMES_LIST too:
 	 * the XMB face starts it through the app's request (main.c start_req_read) */
+	/* 0.97 test 9: Network games (ps3netsrv), last: a server that does not answer costs one connect timeout, after every
+	 * local game is listed. Non-BC consoles only (they start under netemu, which streams them) */
+	if (chk.nonbc)
+		ng_scan(games[P_PS2], &n_games[P_PS2], MAX_GAMES);
 	oe = opl_emu_offered();
 	n_games[P_PS2] = opl_add_entry(games[P_PS2], n_games[P_PS2], MAX_GAMES, oe, opl_iso_size_for(oe), opl_lun);
 	scan_disc_and_shortcuts();	/* v0.15 */
@@ -863,7 +869,7 @@ void games_scan(void)
 
 const char *where_name(int where)
 {
-	static const char *const n[] = { "SD", "SD", "HDD", "USB 0", "USB 1", "USB 2", "USB 3", "USB 4", "USB 5", "USB 6", "USB 7", "DISC", "MS", "CF" };
+	static const char *const n[] = { "SD", "SD", "HDD", "USB 0", "USB 1", "USB 2", "USB 3", "USB 4", "USB 5", "USB 6", "USB 7", "DISC", "MS", "CF", "NET" };
 
 	if (where == 1)	/* v0.63: the card read raw: in whichever slot scan_ps2 found it */
 		return card_dev == ST_DEV_MS ? "MS" : card_dev == ST_DEV_CF ? "CF" : "SD";
@@ -889,8 +895,8 @@ void games_list_write(void)
 		{
 			const game_t *g = &games[p][i];
 
-			if (strpbrk(g->name, "\t\r\n") || strpbrk(g->path, "\t\r\n") || strpbrk(g->id, "\t\r\n"))
-				continue;
+			if (strpbrk(g->name, "\t\r\n") || strpbrk(g->path, "\t\r\n") || strpbrk(g->id, "\t\r\n") || g->where == WHERE_NET)
+				continue;	/* 0.97 test 9: NET games stay out of the face's list in this step */
 			fprintf(f, "G\t%d\t%u\t%u\t%u\t%u\t%llu\t%s\t%s\t%s\n", p, g->kind, g->where, g->slot, g->exfat,
 				(unsigned long long)g->size, g->id, g->name, g->path);
 			n++;

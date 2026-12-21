@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 S="$HERE/../src"
 B="$HOME/prism_app_host/vmc_test"
 mkdir -p "$B"
-gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "${VMCW:-$S/vmcw.c}" -lm -o "$B/vmc_test" || exit 2
+gcc -O1 -g -Wall -Wno-unused-function -I"$HERE/stub" -I"$S" "$HERE/vmc_test.c" "$S/vmc.c" "$S/vmcbank.c" "${VMCW:-$S/vmcw.c}" -lm -o "$B/vmc_test" || exit 2
 T="$B/vmc_test"
 rm -rf "$W"; mkdir -p "$W/bak" "$W/orig"
 cp "$SRC/OPL.VM2" "$W/OPL.VM2"; cp "$SRC/Internal Memory Card ps2.VM2" "$W/INT.VM2"; cp "$SRC/_NEW_0600324400893446.VM2" "$W/NEW.VM2"

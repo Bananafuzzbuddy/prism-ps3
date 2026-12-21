@@ -84,7 +84,7 @@ static const char *block_text(void)
 		"# They load Prism's PS2 helper for PS2 games from the SD card. Nothing is written to flash.\n"
 		"if exist %s\n%s%s\ndel %s\nend if\n"
 		"%s%s\n", MARK_BEGIN, DST_STAGE2, MAP_LINE, DST_STAGE2, PENDING,
-		chk.fw_num == FW_VSH_MODULES ? "if exist " BTFIX_PRX "\n/loadprx_ps3?prx=" BTFIX_PRX "\nend if\n" : "", MARK_END);
+		(chk.fw_mods & FW_BTFIX) ? "if exist " BTFIX_PRX "\n/loadprx_ps3?prx=" BTFIX_PRX "\nend if\n" : "", MARK_END);
 	return b;
 }
 
@@ -626,11 +626,11 @@ static int block_refresh(void)
 	char *b, *e;
 	int len, r;
 
-	if (chk.fw_num == FW_VSH_MODULES && (su.state != SU_APP || !exists(BTFIX_PRX)))
+	if ((chk.fw_mods & FW_BTFIX) && (su.state != SU_APP || !exists(BTFIX_PRX)))
 		return 0;
 	len = bat_read();
 	/* 12-17: on any other firmware the btfix lines (0.95.1, 0.95.2) come out, whatever else is in the file */
-	if (chk.fw_num != FW_VSH_MODULES && !strstr(bat, "prx=" BTFIX_PRX))
+	if (!(chk.fw_mods & FW_BTFIX) && !strstr(bat, "prx=" BTFIX_PRX))
 		return 0;
 	b = strstr(bat, MARK_BEGIN);
 	e = b ? strstr(b, MARK_END) : NULL;
@@ -668,7 +668,7 @@ int setup_refresh(char *msg, int n)
 
 	msg[0] = 0;
 	r = block_refresh();
-	if (r < 0 && chk.fw_num != FW_VSH_MODULES)
+	if (r < 0 && !(chk.fw_mods & FW_BTFIX))
 	{
 		snprintf(msg, n, "onxmb.bat still loads btfix.sprx, which is for 4.93 only. SETTINGS: Remove the PS2 setup, or take those lines out by hand.");
 		left = -1;

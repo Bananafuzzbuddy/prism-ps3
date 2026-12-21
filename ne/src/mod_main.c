@@ -23,6 +23,10 @@
 #include "ne_usl.h"
 #include "ne_usbh.h"
 #include "ne_padps.h"
+#include "ne_ns.h"
+#include "ne_tcp.h"
+#include "ne_hcprobe.h"
+#include "ne_uhs.h"
 
 #define CFG_FILE	"/tmp/prism_ne.cfg"
 #define COBRA_CFG	"/tmp/cfg.bin"
@@ -53,6 +57,18 @@ static int setup_done, usb_on, limg_done, dead, busy;
 static int is_cd, is_raw;
 static u64 usb_size;
 static u32 saved_blocks;
+static int ns_want;		/* ne66ns: cfg asks for net mode (ns= nsfile= nsip=, mode=iso) */
+static u64 dead_tb;		/* ne66ns: when the network image went dead */
+
+/* ne66ns: the USB speed test's 0x20000-byte buffer is also the ps3netsrv client's state (ne_tcp.h NS). Net mode and USB mode are exclusive:
+ * the client runs only when ne_ns_active, and time_read() is reached only from the USB branch of setup() and refuses to run when it is. */
+u8 ne_shared[NS_SCRATCH_SZ] __attribute__((aligned(128)));
+
+/* the image source: the USB file, or the server's */
+static int file_read(u64 off, u8 *dst, u32 len)
+{
+	return ne_ns_active ? ne_ns_read(off, dst, len) : lr_file_read(off, dst, len);
+}
 
 static struct
 {
@@ -213,12 +229,18 @@ static void cfg_line(char *k, char *v)
 		cfg.cht = to_int(v);
 	else if (!strcmp(k, "scan"))
 		cfg.scan = to_int(v);
+	else if (!strcmp(k, "usbhs"))
+		ne_uhs_mode = (u32)to_int(v);
+	else if (!strcmp(k, "hcprobe"))
+		ne_hcprobe_on = (u32)to_int(v);
 	else if (!strcmp(k, "padps"))
 		cfg_padps = to_int(v);
 	else if (!strcmp(k, "id") && strlen(v) < sizeof(cfg.id))
 		strcpy(cfg.id, v);
 	else if (!strcmp(k, "peek") && strlen(v) < sizeof(cfg.peek))
 		strcpy(cfg.peek, v);
+	else if (ne_ns_cfg(k, v))
+		;
 	else if (!strcmp(k, "dma"))
 		ne_dev9_dma = to_int(v);
 }
@@ -278,7 +300,7 @@ static int disc_type(void)
 {
 	u8 pvd[0xB0];
 
-	if (lr_file_read(0x8000, pvd, sizeof(pvd)))
+	if (file_read(0x8000, pvd, sizeof(pvd)))
 		return LR_E_STATE;
 	if (pvd[0] == 1 && memcmp(pvd + 1, "CD001", 5) == 0)
 	{
@@ -308,13 +330,13 @@ static void disc_serial(char *out, int n)
 	char *p, *q;
 
 	out[0] = 0;
-	if (is_raw || lr_file_read(0x8000, b, 0x800))
+	if (is_raw || file_read(0x8000, b, 0x800))
 		return;
 	lba = le32(b + 156 + 2);
 	size = le32(b + 156 + 10);
 	if (size > sizeof(b))
 		size = sizeof(b);
-	if (lr_file_read((u64)lba * 0x800, b, size))
+	if (file_read((u64)lba * 0x800, b, size))
 		return;
 	for (i = 0; i + 33 < size;)
 	{
@@ -337,7 +359,7 @@ static void disc_serial(char *out, int n)
 		return;
 	if (fsize > 0x7FF)
 		fsize = 0x7FF;
-	if (lr_file_read((u64)flba * 0x800, b, 0x800))
+	if (file_read((u64)flba * 0x800, b, 0x800))
 		return;
 	b[fsize] = 0;
 	for (p = (char *)b; *p && strncmp(p, "BOOT2", 5); p++)
@@ -409,6 +431,74 @@ static int dev_prio(const ne_dev *d)
 	return (d->subclass == 0x06 && d->vid != 0x054c) ? 1 : 2;
 }
 
+static void time_read(const char *what, u32 mb);
+
+/* ne68uhs (usbhs step 2): the file is open on stick d / LUN l through the 1.1 path. usbhs=1: the DMA stage only.
+ * usbhs=2: move the stick to our EHCI0 and check it there (same capacity, the volume mounts, the file has the same size).
+ * Anything else: EHCI0 given back, and the stick is picked up again on OHCI0 (it re-attaches there). 0 = serving. */
+static int uhs_switch(ne_dev *d, int l)
+{
+	u16 vid = d->vid, pid = d->pid;
+	u32 blocks = lr_blk_count;
+	u64 end;
+	int r, k;
+
+	if (ne_uhs_mode == 1)
+	{
+		ne_uhs_stage_a();
+		return 0;
+	}
+	if (ne_uhs_mode < 2)
+		return 0;
+	r = ne_uhs_take(d);
+	if (r == 0)
+	{
+		r = ne_msc_select(ne_uhs_dev, l, 20);
+		if (r == 0 && lr_blk_count != blocks)
+		{
+			lr_log("uhs: %u blocks on EHCI0, %u on OHCI0: not the same stick\n", lr_blk_count, blocks);
+			r = LR_E_STATE;
+		}
+		if (r == 0)
+		{
+			lr_fs_forget();
+			r = try_here(0);
+		}
+		if (r == 0)
+		{
+			lr_log("ne: +%u ms: serving from EHCI0 (USB 2.0)\n", ms_since(t_init));
+			time_read("uhs", 4);
+			ne_uhs_log();
+			return 0;
+		}
+		lr_log("uhs: the stick did not serve on EHCI0 (%d)\n", r);
+		ne_uhs_log();
+		ne_uhs_release("fall back to 1.1");
+	}
+	ne_msc_forget();
+	lr_fs_forget();
+	end = lr_tb() + 8000 * LR_TB_PER_MS;	/* inside netemu's disc window (about 27 s from the first open) */
+	for (;;)
+	{
+		for (k = 0; k < NE_DEV_MAX; k++)
+			if (ne_devs[k].used && ne_devs[k].alive && ne_devs[k].vid == vid && ne_devs[k].pid == pid)
+				break;
+		if (k < NE_DEV_MAX || (s64)(lr_tb() - end) > 0)
+			break;
+		lr_mdelay(50);
+	}
+	if (k == NE_DEV_MAX)
+	{
+		lr_log("uhs: the stick did not come back on OHCI0\n");
+		return LR_E_NODEV;
+	}
+	r = ne_msc_select(&ne_devs[k], l, 20);
+	if (r == 0)
+		r = try_here(0);
+	lr_log("ne: +%u ms: serving from OHCI0 (USB 1.1) again: %d\n", ms_since(t_init), r);
+	return r;
+}
+
 static int try_device(ne_dev *d, int first)
 {
 	int lun, r = LR_E_NOMEDIUM, l0 = 0;
@@ -437,10 +527,13 @@ static int try_device(ne_dev *d, int first)
 		if (r == 0)
 		{
 			lr_log("ne: +%u ms: using device %x lun %d\n", ms_since(t_init), d->dev, l);
+			ne_hcprobe_log();
 			hint.magic = HINT_MAGIC;
 			hint.vid = d->vid;
 			hint.pid = d->pid;
 			hint.lun = (u8)l;
+			if (first && ne_uhs_mode && cfg.mode == 2)
+				return uhs_switch(d, l);
 			return 0;
 		}
 		lr_fs_forget();
@@ -532,24 +625,27 @@ static int bring_up(int first)
  * reading 2.7x faster than data. */
 static void time_read(const char *what, u32 mb)
 {
-	static u8 buf[0x20000] __attribute__((aligned(128)));
+	u8 *buf = ne_shared;
 	u64 t0 = lr_tb(), done = 0, want = (u64)mb << 20, off = 0;
 	int r = 0;
 	u32 lba = lr_blk_count / 2;
+
+	if (ne_ns_active)
+		return;		/* the scratch is the network client's */
 
 	if (usb_size && want > usb_size)
 		want = usb_size & ~(u64)0x3FFFF;
 	while (done < want)
 	{
 		if (usb_size)
-			r = lr_file_read(off, buf, sizeof(buf));
+			r = lr_file_read(off, buf, NS_SCRATCH_SZ);
 		else
-			r = lr_blk_read_to(lba, sizeof(buf) / 512, buf);
+			r = lr_blk_read_to(lba, NS_SCRATCH_SZ / 512, buf);
 		if (r)
 			break;
-		done += sizeof(buf);
-		off += sizeof(buf);
-		lba += sizeof(buf) / 512;
+		done += NS_SCRATCH_SZ;
+		off += NS_SCRATCH_SZ;
+		lba += NS_SCRATCH_SZ / 512;
 	}
 	t0 = lr_tb() - t0;
 	{
@@ -651,6 +747,15 @@ static void setup(char *path)
 		return;
 	}
 
+	if (ne_ns_active)
+	{
+		/* ne66ns: the image is on a ps3netsrv server; USB is never touched */
+		r = ne_ns_open(&usb_size);
+		if (r)
+			ne_ns_stop();
+	}
+	else
+	{
 	hint_io(0);
 	if (hint.magic == HINT_MAGIC)
 		lr_log("ne: hint: last time %04x:%04x lun %u\n", hint.vid, hint.pid, hint.lun);
@@ -659,12 +764,13 @@ static void setup(char *path)
 	ne_usb_log_table("after the wait");
 	lr_log("ne: bring-up %d, %u blocks, lun %d, file %s size %lx\n", r, lr_blk_count, lr_lun, cfg.iso[0] ? cfg.iso : "-",
 		(unsigned long)usb_size);
+	}
 	if (r == 0 && usb_size && disc_type())
 		r = LR_E_STATE;
 	if (r == 0 && usb_size)
 		lr_log("ne: disc type cd %d raw %d\n", is_cd, is_raw);
 
-	if (r == 0 && cfg.test_mb)
+	if (r == 0 && cfg.test_mb && !ne_ns_active)
 		speed_matrix();
 	if (cfg.rx && ne_net.up)
 		rx_listen();
@@ -672,7 +778,8 @@ static void setup(char *path)
 	{
 		saved_blocks = lr_blk_count;
 		usb_on = 1;
-		lr_log("ne: SERVING %s from USB, %lx bytes, cd %d raw %d\n", cfg.iso, (unsigned long)usb_size, is_cd, is_raw);
+		lr_log("ne: SERVING %s from %s, %lx bytes, cd %d raw %d\n", ne_ns_active ? "the network image" : cfg.iso,
+			ne_ns_active ? "ps3netsrv" : "USB", (unsigned long)usb_size, is_cd, is_raw);
 	}
 	else if (cfg.mode == 2)
 		lr_log("ne: FAIL (%d): the carrier title plays instead\n", r);
@@ -726,14 +833,32 @@ int h_read_iso_size(int fd, u64 off, void *out, u64 size)
 
 static int serve(u64 off, u8 *buf, u32 len)
 {
-	int r = lr_file_read(off, buf, len), tries;
+	int r = file_read(off, buf, len), tries;
 
 	for (tries = 0; r && tries < MAX_RECOVER; tries++)
 	{
 		st.errs++;
-		if (st.errs <= 8)
+		if (st.errs <= 8 && !ne_ns_active)
 			lr_log("ne: read off %lx len %x failed %d, bringing the device up again (%d)\n", (unsigned long)off, len, r,
 				tries + 1);
+		if (ne_ns_active)
+		{
+			u64 sz = 0;
+
+			r = ne_ns_open(&sz);		/* reconnect, reopen */
+			if (r == 0 && sz != usb_size)
+			{
+				lr_log("ne: the image is %lx bytes now, was %lx\n", (unsigned long)sz, (unsigned long)usb_size);
+				r = LR_E_STATE;
+				break;
+			}
+			if (r == 0)
+			{
+				st.recov++;
+				r = ne_ns_read(off, buf, len);
+			}
+			continue;
+		}
 		lr_fs_forget();
 		r = bring_up(0);
 		if (r == 0 && lr_blk_count != saved_blocks)
@@ -763,6 +888,44 @@ void h_jit(u64 pc)
 	ne_cht_jit(pc);
 }
 
+/* ne65bt (MODULE_SPEC B4): the loader's ne_tr_padreg (body in ne_btpad.c, it has no log) leaves what it did in the slots; one line, once. State 1 (no pad
+ * file) and state 0 (not run yet) log nothing. Never an address, a key or file bytes: only counts, reason names and the stores' result codes. */
+
+static void pads_report(void)
+{
+	static const char *const why[] = { "?", "short", "magic", "reserved", "count", "length", "crc", "addr_mismatch", "addr_zero", "dup",
+		"key_unused", "native_id", "desc_len", "fstat", "read" };
+	volatile ne_slots *s = (volatile ne_slots *)NE_SLOTS;
+	u32 st = s->pst, n, i;
+	char line[96];
+	int o;
+
+	if (s->plog || st < 2)
+		return;
+	s->plog = 1;
+	if (st == 2)
+	{
+		u32 r = s->preason;
+
+		lr_log("pads: file refused (%s)\n", why[r < sizeof(why) / sizeof(why[0]) ? r : 0]);
+		lr_log_flush();
+		return;
+	}
+	n = s->ppads > 4 ? 4 : s->ppads;
+	o = lr_fmt(line, sizeof(line), "pads: %u in the file, results", n);
+	for (i = 0; i < n && o > 0 && o < 70; i++)
+	{
+		int k = s->pkey[i], r = s->prec[i];
+
+		if (r == NE_PAD_NOCALL)
+			o += lr_fmt(line + o, sizeof(line) - o, " %d/-", k);
+		else
+			o += lr_fmt(line + o, sizeof(line) - o, " %d/%d", k, r);
+	}
+	lr_log("%s, scrubbed %u/%u\n", line, s->pscrub & 0xFFFF, s->pscrub >> 16);
+	lr_log_flush();
+}
+
 int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 {
 	u8 *buf = bufp;
@@ -772,6 +935,7 @@ int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 
 	ne_dev9_arm();
 	ne_cht_report();
+	pads_report();
 	ne_dev9_poll();
 	if (!usb_on)
 		return cobra_cdvd_read(fd, lba, bufp, size);
@@ -797,6 +961,19 @@ int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 
 	st.reads++;
 	st.bytes += size;
+	if (dead && ne_ns_active && (s64)(lr_tb() - dead_tb) >= 2000 * (s64)LR_TB_PER_MS)
+	{
+		/* ne66ns: a network image can come back: one reconnect try per 2 s while dead */
+		u64 sz = 0;
+
+		dead_tb = lr_tb();
+		if (ne_ns_open(&sz) == 0 && sz == usb_size)
+		{
+			dead = 0;
+			lr_log("ne: the network image is back\n");
+			lr_log_flush();
+		}
+	}
 	if (dead)
 	{
 		memset(buf, 0, size);
@@ -822,6 +999,7 @@ int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 	if (r)
 	{
 		dead = 1;
+		dead_tb = lr_tb();
 		memset(buf, 0, size);
 		lr_log("ne: DEAD after read off %lx (%d); serving zeroes\n", (unsigned long)lba, r);
 		lr_log_flush();
@@ -909,6 +1087,7 @@ int ne_mod_init(const ne_ldr_info *info)
 		 * Only padps=0 turns it off. It writes one word of netemu's own table pointer and nothing else (ne_padps.c) */
 		if (cfg_padps)
 			ne_padps_init();
+		pads_report();	/* ne65bt: the loader may have run the pad registration before this module was loaded */
 		if (!have_cfg || !cfg.mode)
 			return 0;	/* loaded, but asked for nothing: every hook goes to Cobra */
 	}
@@ -938,6 +1117,7 @@ int ne_mod_init(const ne_ldr_info *info)
 	lr_log("ne: " LR_VERSION " loader %u tries %lu mode %d iso [%s] carrier [%s] lun %d cmd %u depth %u qcsw %u poll %u\n",
 		info->ldr_version, (unsigned long)info->tries, cfg.mode, cfg.iso, cfg.carrier, cfg.lun, ne_tuning.cmd_blocks,
 		ne_tuning.depth, ne_tuning.queue_csw, ne_poll_us);
+	ns_want = ne_ns_cfg_check(cfg.mode == 2);	/* ne66ns: after the carrier check; one log line when keys were given and it stays off */
 	boot_copy();	/* ne19: only Prism's own launches reach here (the carrier check above) */
 	/* 11-30: the first console run powered off with an all-zero log, and this function's only flush was at its end.
 	 * Flushing here, before anything touches the network or USB, makes one line on the HDD prove that the SELF,
@@ -951,7 +1131,7 @@ int ne_mod_init(const ne_ldr_info *info)
 		diag_scan();
 	}
 	lr_log_flush();
-	if (cfg.udp || cfg.smap)
+	if (cfg.udp || cfg.smap || ns_want)
 	{
 		lr_log("ne: net init -> %d\n", ne_net_init(cfg.ip, cfg.port));
 		/* NO-G1b (11-30 night): the PS2 side's network adapter = ne_smap on gelic, with gelic's own MAC */
@@ -963,6 +1143,14 @@ int ne_mod_init(const ne_ldr_info *info)
 			lr_log("ne: rx start -> %d, adapter -> %d\n", ri, ri ? -9 : ne_dev9_install(ne_net.mac));
 			lr_log("dev9: timer 13 from MECHA -> %d (1 armed, -2 not on thread 0)\n", ne_dev9_arm());
 		}
+		if (ns_want)
+			ns_want = ne_ns_start();
+		if (ns_want && ne_ns_probe_wanted())
+		{
+			ne_ns_probe();
+			ne_ns_stop();
+			ns_want = 0;		/* from here on exactly as if no ns keys were given */
+		}
 		lr_log_flush();
 	}
 	/* 12-04: the PS2's USB port (hs=tone|pico). Independent of the adapter; its live line rides the adapter's timer 13,
@@ -972,7 +1160,7 @@ int ne_mod_init(const ne_ldr_info *info)
 		lr_log("usb: install -> %d\n", ne_usbh_install());
 		lr_log_flush();
 	}
-	if (cfg.mode == 3 && !ne_usbh_wants_usb())
+	if ((cfg.mode == 3 || ns_want) && !ne_usbh_wants_usb())
 	{
 		lr_log("ne: mode net: no USB (init +%u ms)\n", ms_since(t_init));
 		lr_log_flush();
@@ -989,7 +1177,7 @@ int ne_mod_init(const ne_ldr_info *info)
 	}
 	lr_log("ne: RegisterLdd -> %x after %u ms, %u retries (init +%u ms)\n", r, ms_since(t), tries, ms_since(t_init));
 	ne_usb_log_table("at register");
-	if (r && cfg.mode != 3)
+	if (r && cfg.mode != 3 && !ns_want)
 		cfg.mode = 0;
 	lr_log_flush();
 	return 0;

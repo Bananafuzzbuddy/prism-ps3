@@ -15,6 +15,7 @@
 #include "launch.h"
 #include "webman.h"
 #include "screens.h"
+#include "disc_have.h"
 #include "rip.h"
 #include "check.h"
 #include "ne_gate.h"	/* Prism on non-BC consoles */
@@ -22,6 +23,7 @@
 #include "ne_prism.h"
 #include "ne_direct.h"	/* 12-03: netemu started straight from Prism */
 #include "setup.h"
+#include "bt_pads_ps3.h"	/* 0.97 RC2 */
 #include "xmb_face.h"	/* 12-04 */
 #include "ps3sd.h"	/* v0.82 */
 #include "manage.h"
@@ -41,6 +43,8 @@
 #include "ps2cap.h"	/* 0.86: this console's own PS2 start block */
 #include "opl.h"	/* 0.86: OPL for Prism */
 #include "ctlfix.h"	/* 12-15 */
+#include "cardpick.h"	/* 0.97 test: the 32 MB card */
+#include "gamesetio.h"	/* 0.97 test 4: per-game settings */
 
 #define TB_HZ		79800000ULL
 
@@ -322,6 +326,8 @@ static int start_opl(const game_t *g)
 		ui_say(msg);
 		return 0;
 	}
+	if (card_pick(g) != 0)
+		return 0;	/* 0.97 test: as in start() */
 	progress(g, "STARTING", g->shown, 0.3f, "Checking OPL's files");
 	opl_g = g;
 	opl_handed = 0;
@@ -344,6 +350,8 @@ static int start_opl(const game_t *g)
 	return 0;
 }
 
+static int play_from_disc(const game_t *disc);	/* 0.97 test 9b, after start() */
+
 /* returns 1 when the app should end (spawn.self set, or quit) */
 static int start(const game_t *g)
 {
@@ -352,6 +360,8 @@ static int start(const game_t *g)
 
 	if (g->kind == KIND_OPL)
 		return start_opl(g);	/* 0.86: before anything else here, which is about games */
+	if (plat == P_PS2 && chk.nonbc && g->kind == 4)
+		return play_from_disc(g);	/* 0.97 test 9b */
 	if (g->kind == 5)
 	{
 		snprintf(msg, sizeof msg, "Put the %s disc in the drive, then press SELECT to look again.", g->shown);
@@ -461,6 +471,8 @@ static int start(const game_t *g)
 		return 0;
 	}
 ne_start:
+	if (plat == P_PS2 && (chk.nonbc || g->kind != 4 || chk.ps2_ok) && card_pick(g) != 0)
+		return 0;	/* 0.97 test: which part of a 32 MB card the game sees (cardpick.h); Circle = not started */
 	progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive" : "Mounting the game");
 	r = launch_prepare(plat, g, &spawn, why, sizeof(why));
 	if (r == 0)
@@ -539,6 +551,44 @@ ne_start:
 	ui_say(msg);
 	return 0;
 }
+
+/* 0.97 test 9b (lr/netemu_disc_ne62/RIP_THEN_PLAY_DESIGN_2026-12-19.md): a PS2 disc on a non-BC console cannot be played
+ * from the drive (no PS2 hardware, and netemu cannot be fed the disc yet). Play copies it to /dev_hdd0/PS2ISO once (rip.c:
+ * the same unlock and re-insert steps and the mounted-image guard as "Copy the disc"), then starts that image under
+ * netemu like any hard-disk game. A disc already copied there starts at once. */
+static int play_from_disc(const game_t *disc)
+{
+	char path[300], msg[300];
+	int i, best = -1, best_r = 99;
+
+	/* 0.97 test 12 (Bananafuzzbuddy 12-19): a copy of this disc already in the PS2 list, by its serial, whatever the file is
+	 * called: played from there, nothing copied (disc_have.h). The hard disk first, then USB, then a server */
+	for (i = 0; disc->id[0] && i < n_games[P_PS2]; i++)
+	{
+		const int r = dh_rank(games[P_PS2][i].where, games[P_PS2][i].kind);
+
+		if (r >= 0 && r < best_r && dh_same_id(disc->id, games[P_PS2][i].id))
+		{
+			best = i;
+			best_r = r;
+		}
+	}
+	if (best >= 0)
+		return start(&games[P_PS2][best]);
+	if (rip_play_disc(buttons, path, sizeof path, msg, sizeof msg))
+	{
+		ui_say(msg[0] ? msg : "Nothing copied");
+		return 0;
+	}
+	rescan("Looking at the copy");
+	for (i = 0; i < n_games[P_PS2]; i++)
+		if (!strcmp(games[P_PS2][i].path, path))
+			return start(&games[P_PS2][i]);
+	snprintf(msg, sizeof msg, "Copied to %s, but it is not in the PS2 list: start it from there.", path);
+	ui_say(msg);
+	return 0;
+}
+
 
 int main(int argc, const char *argv[])
 {
@@ -730,6 +780,15 @@ int main(int argc, const char *argv[])
 		if (setup_refresh(rm, sizeof rm) != 0)
 			ui_say(rm);
 	}
+	/* 0.97 RC2: Bluetooth pads under netemu: the pad file again from this console's pairing (a pad paired since) */
+	/* RC3 (a session's review): Off means no file, whatever made one (a bench tool, a lost btpads.txt, a failed Off) */
+	if (chk.nonbc)
+	{
+		if (bt_pads_on())
+			bt_pads_refresh();
+		else
+			bt_pads_clear();
+	}
 	{
 		/* 12-04: Prism's face over the XMB: a swap of autoexec.bat the power cut is finished or undone; the default (Off) */
 		char xm[220];
@@ -751,6 +810,7 @@ int main(int argc, const char *argv[])
 	tinytees_cover();	/* v0.59: loads the art file again itself if it added the cover */
 	pps_links_clean();	/* v0.72: PPSSPP's empty stand-in files, once the console has restarted (launch.h) */
 	played_load();		/* v0.67: before the first ui_prepare(), which looks for the game to continue */
+	gs_start();		/* 0.97 test 4: card_pick.txt and psp_launcher.txt into the per-game files, once */
 	ui_names_clean = names_clean();	/* 1.00: Settings "Game names: clean" */
 	wall0 = wall_s();
 	wall0_tb = tb();
@@ -960,7 +1020,7 @@ int main(int argc, const char *argv[])
 			{
 				int want = act == DO_PSPL_REM ? PSPL_REMASTER : act == DO_PSPL_PPS ? PSPL_PPSSPP : PSPL_MINIS_, def = psp_launcher_for(NULL);
 
-				if (psp_launcher_set(psp_game_key(g), want == def ? 0 : want) != 0)
+				if (psp_launcher_set_game(g, want == def ? 0 : want) != 0)	/* 0.97 test 4: the game's settings file */
 					snprintf(m, sizeof m, "Could not save the choice.");
 				else if (want == PSPL_PPSSPP && ppsspp_direct())	/* v0.80 */
 					snprintf(m, sizeof m, "%s will start in PPSSPP.", g->shown);
@@ -969,6 +1029,43 @@ int main(int argc, const char *argv[])
 				else
 					snprintf(m, sizeof m, "%s will start with the %s launcher.", g->shown, want == PSPL_REMASTER ? "Remaster" : "Minis");
 				ui_say(m);
+			}
+			last = buttons();
+		}
+		else if (act == DO_PSPL_DEF || act == DO_CARD_ROW || act == DO_GS_RESET || act == DO_CARD_DEF || act == DO_SERVER_ROW || act == DO_SERVER_DEF)
+		{
+			/* 0.97 test 4: the game page (screens.c): the launcher back to Settings' default, the card row's sheet,
+			 * the game's settings file removed */
+			const game_t *g = (const game_t *)ui_chosen();
+			char m[220];
+
+			if (g)
+			{
+				m[0] = 0;
+				if (act == DO_PSPL_DEF)
+					snprintf(m, sizeof m, psp_launcher_set_game(g, 0) ? "Could not save the choice." : "It starts with the launcher Settings chooses.");
+				else if (act == DO_CARD_ROW)
+				{
+					int r = card_choose(g);
+
+					if (r == 1)
+						snprintf(m, sizeof m, "No PS2 memory card on the hard disk: the game sees the XMB's card.");	/* 0.97 test 8 */
+					else if (r == -2)
+						snprintf(m, sizeof m, "Could not save the choice.");
+				}
+				else if (act == DO_SERVER_ROW)
+				{
+					if (server_choose(g) == -2)	/* 0.97 test 9 */
+						snprintf(m, sizeof m, "Could not save the choice.");
+				}
+				else if (act == DO_SERVER_DEF)
+					snprintf(m, sizeof m, gs_game_set(g, "server", NULL) ? "Could not save the choice." : "No server: the card's network settings are left as they are.");
+				else if (act == DO_CARD_DEF)
+					snprintf(m, sizeof m, gs_game_set(g, "card", NULL) ? "Could not save the choice." : "The card is asked for at its next start.");
+				else
+					snprintf(m, sizeof m, gs_game_reset(g) ? "Could not remove its settings." : "Its settings are back to the defaults.");
+				if (m[0])
+					ui_say(m);
 			}
 			last = buttons();
 		}

@@ -112,6 +112,12 @@ static u8 *meta(u32 lba)
 	return lr_dma + LR_OFF_META + (lba - meta_lba) * 512;
 }
 
+/* ne68uhs: the data window is ne_uhs's bounce buffer for a read into memory the controller cannot reach */
+void lr_fs_win_drop(void)
+{
+	win_len = 0;
+}
+
 void lr_fs_forget(void)
 {
 	meta_n = 0;

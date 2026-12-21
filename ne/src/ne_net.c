@@ -475,6 +475,11 @@ int ne_net_rx_start(void)
 	return 0;
 }
 
+int ne_net_rx_pending(void)
+{
+	return ne_net.rx_on && (blk.rx[rx_next].cmd_status & D_STAT_MASK) != D_CARDOWNED;
+}
+
 /* The next received frame, copied out (VLAN tag left in, as gelic delivers it). 0 = none. */
 int ne_net_rx_poll(u8 *out, u32 max)
 {

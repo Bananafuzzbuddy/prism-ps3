@@ -12,7 +12,11 @@ typedef u32 col_t;
 /* the launcher's palette (launcher/ui/main.c) */
 #define INK	RGBA(0xE9, 0xED, 0xFF, 0x80)
 #define DIM	RGBA(0x8D, 0x96, 0xBD, 0x80)
+#ifdef FACE_DISC
 #define FAINT	RGBA(0x4A, 0x54, 0x82, 0x80)
+#else
+#define FAINT	DIM	/* 0.97 test 7 (Bananafuzzbuddy 12-18): two text greys, INK and DIM; was RGBA(0x4A, 0x54, 0x82) */
+#endif
 #define GLOW	RGBA(0x7F, 0xE3, 0xFF, 0x80)
 #define AMBER	RGBA(0xFF, 0xC4, 0x6B, 0x80)
 #define LINE	RGBA(0x25, 0x30, 0x5F, 0x80)
@@ -67,6 +71,9 @@ int  text_ex(int f, int x, int y, float scale, int track, col_t c, const char *s
 int  text(int f, int x, int y, col_t c, const char *s);
 void text_centre(int f, int cx, int y, int track, col_t c, const char *s);
 void fit(char *out, unsigned n, int f, const char *s, int w);
+/* 0.97 test 2: a text too wide for x .. x + w scrolls there (marquee.h has the timing) */
+#include "marquee.h"
+void marquee(int f, int x, int y, int w, int track, col_t c, const char *s, unsigned t);
 int  font_h(int f);	/* logical */
 
 /* 2026-11-29 (lr/vshplug mod32, the XMB face's lag probe; ui.c's header). Both 0 in the app: it draws as before.

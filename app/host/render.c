@@ -18,6 +18,8 @@
 #include "look.h"
 #include "help.h"
 #include "played.h"
+#include "cardpop.h"
+#include "dnspre.h"	/* 0.97 test 9 */	/* 0.97 test 8 */
 void stub_console(int ok, int state, int pending);
 
 /* v0.67: three builds of this file.
@@ -37,6 +39,8 @@ int vmc_load_all(void)
 {
 	int i;
 
+	if (!cards)
+		cards = (card_t *)calloc(MC_CARDS, sizeof *cards);	/* 0.97 test 5: cards is grown on the console now (vmc.c) */
 	for (i = 0; i < n_cards; i++)
 		vmc_free(&cards[i]);
 	n_cards = 0;
@@ -626,6 +630,21 @@ int main(int argc, char **argv)
 	shot("mc_sel2", 1500);
 	ui_pad(PAD_CROSS, 0);
 	shot("mc_options", 1560);
+	{
+		/* 0.97 test 8: ONE Copy row; Left / Right changes the card. Up to it, two cards on, then back to Cancel */
+		int k;
+
+		for (k = 0; k < 3; k++)
+			ui_pad(PAD_UP, 0);
+		shot("v97_mc_copy_row", 1562);
+		ui_pad(PAD_RIGHT, 0);
+		ui_pad(PAD_RIGHT, 0);
+		shot("v97_mc_copy_row_r2", 1564);
+		ui_pad(PAD_RIGHT, 0);
+		shot("v97_mc_copy_row_r3", 1700);	/* a long name, its marquee part way */
+		for (k = 0; k < 3; k++)
+			ui_pad(PAD_DOWN, 0);
+	}
 	ui_pad(PAD_UP, 0);
 	ui_pad(PAD_CROSS, 0);
 	shot("mc_ask", 1600);
@@ -670,6 +689,11 @@ int main(int argc, char **argv)
 	ui_pad(PAD_CROSS, 0);		/* the first PS2 open asks about the setup */
 	shot("v15_home_setup_ask", 1950);
 	ui_pad(PAD_CROSS, 0);		/* "Not now": into the PS2 list */
+	ui_pad(PAD_SQUARE, 0);		/* 0.97 test 9: the game page with the Server row */
+	ui_pad(PAD_DOWN, 0);
+	ui_pad(PAD_DOWN, 0);
+	shot("v97_ps2_page_server", 2150);
+	ui_pad(PAD_CIRCLE, 0);
 	stub_console(1, SU_APP, 0);
 	ui_pad(PAD_CIRCLE, 0);
 	ui_home_go(3);			/* PS3 */
@@ -902,6 +926,56 @@ int main(int argc, char **argv)
 		render_pps_build = 314;
 		render_pspl_have = 3;
 		ui_pad(PAD_CIRCLE, 0);
+	}
+	{
+		/* 0.97 test 8: the game page's memory card popup with 14 cards (cardpop.h), over the screen drawn last */
+		static const char *nm[] = { "Bananafuzzbuddy Long Name Test Card 1", "Gran Turismo 4 long name card", "Guitar Hero spare",
+			"Internal Memory Card ps2", "Kingdom Hearts II Final Mix shared card", "Metal Gear Solid 3 Snake Eater disc 1",
+			"Okami", "OPL", "SOCOM  " DOT "  part 1", "SOCOM  " DOT "  part 2", "SOCOM  " DOT "  part 3", "SOCOM  " DOT "  part 4",
+			"The XMB's card", "Ask at start" };
+		static cardpop_row r[14];
+		int k, sel, top = 0;
+
+		for (k = 0; k < 14; k++)
+		{
+			snprintf(r[k].name, sizeof r[k].name, "%s", nm[k]);
+			snprintf(r[k].info, sizeof r[k].info, "%s", k >= 8 && k < 12 ? (k == 9 ? "part 2 of 4" : k == 8 ? "part 1 of 4" : k == 10 ? "part 3 of 4" : "part 4 of 4")
+				: k == 12 ? "Internal Memory Card ps2" : k == 13 ? "this list at every start" : "8 MB card");
+		}
+		for (sel = 0; sel <= 9; sel += 9)
+		{
+			char nmf[40];
+
+			top = cardpop_top(sel, top, 14);
+			frame = 2400 + sel * 10;
+			ui_draw();
+			cardpop_draw(r, 14, sel, top, "Memory card for this game", "SOCOM II: U.S. Navy SEALs", "X keeps this for the game  " DOT "  Circle: back");
+			snprintf(nmf, sizeof nmf, "v97_card_popup_%d", sel);
+			save(nmf);
+		}
+		top = cardpop_top(4, 0, 14);
+		frame = 2500;
+		cardpop_draw(r, 14, 4, top, "", "", "");	/* the marquee starts timing this row here */
+		frame = 2500 + 150;	/* 1.5 s still, then 1 s of scrolling */
+		ui_draw();
+		cardpop_draw(r, 14, 4, top, "Memory card for this game", "SOCOM II: U.S. Navy SEALs", "X keeps this for the game  " DOT "  Circle: back");
+		save("v97_card_popup_long");
+	}
+	{
+		/* 0.97 test 9: the Server popup, the real table (dnspre.c), SOCOM II's suggestion marked */
+		static cardpop_row r[DP_MAX];
+		int k, n = dp_count(), sug = dp_suggest("SCUS-97275");
+
+		for (k = 0; k < n; k++)
+		{
+			snprintf(r[k].name, sizeof r[k].name, "%s%s", dp_get(k)->name, k == sug ? "  (suggested)" : "");
+			snprintf(r[k].info, sizeof r[k].info, "%s", dp_get(k)->dns1[0] ? dp_get(k)->dns1 : "the router's DNS");
+			r[k].glow = k == sug;
+		}
+		frame = 2600;
+		ui_draw();
+		cardpop_draw(r, n, sug, 0, "Online server for this game", "SOCOM II: U.S. Navy SEALs", "X keeps this for the game  " DOT "  Circle: back");
+		save("v97_server_popup");
 	}
 #ifdef RENDER_RSX
 	printf("done\n");

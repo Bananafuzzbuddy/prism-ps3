@@ -15,6 +15,7 @@
 #include <sys/systime.h>
 #include "games.h"
 #include "webman.h"
+#include "gamesetio.h"	/* 0.97 test 4 */
 #include "launch.h"
 #include "check.h"
 #include "ne_gate.h"	/* Prism on non-BC consoles */
@@ -28,6 +29,9 @@
 #include "cardcheck.h"	/* v0.65: card_lun */
 #include "version.h"	/* v0.80: psp_table_write */
 #include "ps3sd.h"	/* v0.82: PS3 ISOs from a card slot */
+#include "netgames.h"
+#include "usbhs.h"	/* 0.97 test 9: Network games */
+#include "nsrc_core.h"
 
 /* v0.54: the A01 helper (CECHA / CECHB) reads its own trigger file (lr.h LR_CFG_FILE, hwemu) */
 #define TRIGGER	(chk.a01 ? "/dev_hdd0/tmp/prism_a01.cfg" : "/dev_hdd0/tmp/prism_lr.cfg")
@@ -349,9 +353,34 @@ int psp_launcher_pref(const char *key)
 
 /* the launcher the game will start with: its own choice, else the default, else minis; one that is not
  * installed gives way to the other */
+/* 0.97 test 4: a game's own launcher lives in its settings file (gameset.h, pspl=). psp_launcher.txt is read for a game
+ * only until the one-time move into the settings files has worked (gs_old_live). 0 = the game has none. */
+static int pl_word(const char *w)
+{
+	return !strcmp(w, "remaster") ? PSPL_REMASTER : !strcmp(w, "minis") ? PSPL_MINIS_ : !strcmp(w, "ppsspp") ? PSPL_PPSSPP : 0;
+}
+
+int psp_launcher_game(const game_t *g)
+{
+	char v[16];
+
+	if (gs_game_get(g, "pspl", v, sizeof v))
+		return pl_word(v);
+	return gs_old_live() ? pl_read(psp_game_key(g)) : 0;
+}
+
+int psp_launcher_set_game(const game_t *g, int pref)
+{
+	int r = gs_game_set(g, "pspl", !pref ? NULL : pref == PSPL_REMASTER ? "remaster" : pref == PSPL_PPSSPP ? "ppsspp" : "minis");
+
+	if (r == 0)
+		psp_table_write();	/* v0.80: the table the PSP launchers read */
+	return r;
+}
+
 int psp_launcher_for(const game_t *g)
 {
-	int have = psp_launchers_installed(), want = g ? pl_read(psp_game_key(g)) : 0;
+	int have = psp_launchers_installed(), want = g ? psp_launcher_game(g) : 0;
 
 	if (!want)
 		want = pl_read("default");
@@ -722,12 +751,22 @@ int psp_launcher_set(const char *key, int pref)
 static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 {
 	char cfg[NE_CFG_MAX + 1], back[NE_CFG_MAX + 2];
-	const int usb = g->where >= 3 && g->where <= 10;
+	const int usb = g->where >= 3 && g->where <= 10, net = nsrc_is_net(g->path);	/* 0.97 test 9: Network games */
 	const char *rel = usb ? usbps2_rel(g->path) : NULL;
 	ne_launch_t l;
 	sysFSStat st;
 	FILE *f;
 	int n, k = 0, r;
+	static char keys[NSRC_PATH_MAX + 96];
+
+	memset(&l, 0, sizeof l);	/* 0.97 test 9: ns_keys (and any later field) is NULL unless set below, never stack garbage */
+	if (net)
+	{
+		/* before Prism quits: the setting, the cable, the module's address (never the console's own), the server has the game */
+		r = ng_keys(g, keys, sizeof keys, why, why_n);
+		if (r)
+			return r;
+	}
 
 	if (usb && !rel)
 	{
@@ -739,16 +778,18 @@ static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 		snprintf(why, why_n, "it is no longer on the USB drive");
 		return -61;
 	}
-	if (usb && sysFsStat(NE_CARRIER, &st) != 0)
+	if ((usb || net) && sysFsStat(NE_CARRIER, &st) != 0)
 	{
 		snprintf(why, why_n, "the launcher image is missing from the hard disk: SETTINGS, PS2 netemu, Install again");
 		return -62;
 	}
 	l.usb = usb;
 	l.dev_path = rel;
-	l.mounted = usb ? NE_CARRIER : g->path;
+	l.mounted = usb || net ? NE_CARRIER : g->path;
+	l.ns_keys = net ? keys : NULL;
 	l.serial = g->id;
 	l.online = ne_online_on();
+	l.usbhs = usb && usbhs_on();	/* 0.97 test 13: USB games only (usbhs.h) */
 	n = ne_cfg_text(cfg, sizeof cfg, &l);
 	if (n < 0)
 	{

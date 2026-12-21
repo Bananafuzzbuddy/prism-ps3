@@ -28,6 +28,7 @@
 #include "ne_usb.h"		/* the Pico: ne_pico_enable */
 #include "ne_net.h"		/* the LAN port status */
 #include "ne_wl.h"
+#include "ne_uhs.h"
 
 #define PICO_SAMPLES	256
 
@@ -84,6 +85,8 @@ static u64 last_line UHD;
  * no device is attached). idle_cfg = how many frames an idle port lets pile up per pause (usbidle=N; 1 = the old way) */
 static u32 idle_cfg UHD = 250;	/* ne48: 250 (ne47 console run: crackles almost gone at 250; a real kb / mouse still caps it at 8) */
 static u32 pz_n UHD, pz_us UHD, pz_max UHD;	/* pauses, us from request to release, the longest */
+static u32 batch_cfg UHD = 4;		/* ne72: usbbatch=N, frames per pause while busy (1 = every frame, the old way) */
+static u32 pz_hold UHD, pz_hold_max UHD;	/* ne72: of pz_us, granted to released (the IOP held) */
 static u32 pz_wait UHD;				/* ne46: of pz_us, request to granted */
 static u32 pz_why[7] UHD;			/* ne46: pauses by ne_ohci_due's reason */
 static u64 pz_t0 UHD;
@@ -137,6 +140,15 @@ int ne_usbh_cfg(const char *k, const char *v)
 		while (*v >= '0' && *v <= '9')
 			n = n * 10 + (u32)(*v++ - '0');
 		idle_cfg = n < 1 ? 1 : n > 250 ? 250 : n;	/* ne47: up to 250 (12-12 ne46 run: 60 pauses/s, small crackles left) */
+		return 1;
+	}
+	if (!strcmp(k, "usbbatch"))
+	{
+		u32 n = 0;
+
+		while (*v >= '0' && *v <= '9')
+			n = n * 10 + (u32)(*v++ - '0');
+		batch_cfg = n < 1 ? 1 : n > 32 ? 32 : n;
 		return 1;
 	}
 	if (!strcmp(k, "logflush"))
@@ -474,7 +486,7 @@ int ne_usbh_install(void)
 
 void ne_usbh_pass(u64 lr)
 {
-	u64 now, S, msr;
+	u64 now, S, msr, t_grant;
 	u32 k;
 
 	if (!installed || (lr != NE_USBH_SITE_A && lr != NE_USBH_SITE_B))
@@ -525,6 +537,8 @@ void ne_usbh_pass(u64 lr)
 		       (u32)((now - log_t0) / 1000), p0 == 1 ? "headset" : p0 == 2 ? "mouse" : p0 == 3 ? "headset(tone/pico)" :
 		       p0 == 4 ? (hub_hs && hub_ms ? "hub(headset+mouse)" : hub_hs ? "hub(headset)" : hub_ms ? "hub(mouse)" : "hub") : "free",
 		       kb_att ? "keyboard" : "free", plugs, seen_ready, U.tb.attaches, U.tb.takeovers, kb_pending, ms_pending);
+		if (ne_uhs_mode >= 2 && !brief)
+			ne_uhs_log();		/* USB 2.0 health over the whole game */
 		ne_usbh.kb_errs = U.hid.r[NE_HID_KB].errs;
 		ne_usbh.kb_last = U.hid.r[NE_HID_KB].last;
 		if (kb_on && (kb_pending || now - log_t0 < 1000))
@@ -595,8 +609,9 @@ void ne_usbh_pass(u64 lr)
 			       U.jup.xreg, U.jup.xprobes, U.jup.xaccepts);
 		LOGB("usb pause: n %u frames %u timeouts %u | us total %u max %u | idle %u | guest td ctl %u int %u iso %u\n", pz_n,
 		       ne_usbh.frames, ne_usbh.pause_to, pz_us, pz_max, U.o.idle_ms, U.o.st.ctl_td, U.o.st.int_td, U.o.st.iso_td);
-		LOGB("usb pause why: wait us %u | batch %u write %u list %u sf %u done %u work %u | naks %u irq %u\n", pz_wait,
-		       pz_why[1], pz_why[2], pz_why[3], pz_why[4], pz_why[5], pz_why[6], U.o.st.naks, ne_usbh.irqs);
+		LOGB("usb pause why: wait us %u | batch %u write %u list %u sf %u done %u work %u | naks %u irq %u | hold us %u max %u batch %u\n", pz_wait,
+		       pz_why[1], pz_why[2], pz_why[3], pz_why[4], pz_why[5], pz_why[6], U.o.st.naks, ne_usbh.irqs,
+		       pz_hold, pz_hold_max, U.o.batch_ms);
 		menu_seen = ne_pm_labels;
 		log_held = hs_usb && !log_always && ne_tb_ready();
 		if (!log_held || menu)
@@ -624,6 +639,7 @@ void ne_usbh_pass(u64 lr)
 		ne_usbh.netemu_run = *(volatile u32 *)(S + NE_USBH_S_RUN);
 	/* a real keyboard / mouse shown to the game: at most 8 ms, so a key press isn't held back longer */
 	U.o.idle_ms = (kb_att || hub_ms || p0 == 2) && idle_cfg > 8 ? 8 : idle_cfg;
+	U.o.batch_ms = batch_cfg;
 	if (!pause_open)
 	{
 		int why = ne_ohci_due(&U.o, now);
@@ -649,7 +665,8 @@ void ne_usbh_pass(u64 lr)
 		ne_usbh.pause_to++;
 		return;
 	}
-	pz_wait += (u32)((lr_tb() - pz_t0) * 10 / 798);
+	t_grant = lr_tb();
+	pz_wait += (u32)((t_grant - pz_t0) * 10 / 798);
 	msr = lock();
 	/* ne30: each guest device follows its real one: a connect when it is plugged in and reading, a disconnect when it
 	 * goes. Port 2 is the keyboard's; port 1 is the headset's or the mouse's, whichever came first. */
@@ -730,6 +747,11 @@ void ne_usbh_pass(u64 lr)
 	{
 		u32 us = (u32)((lr_tb() - pz_t0) * 10 / 798);
 
+		u32 held = (u32)((lr_tb() - t_grant) * 10 / 798);
+
+		pz_hold += held;
+		if (held > pz_hold_max)
+			pz_hold_max = held;
 		pz_us += us;
 		if (us > pz_max)
 			pz_max = us;

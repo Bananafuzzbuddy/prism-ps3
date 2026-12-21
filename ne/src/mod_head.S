@@ -6,7 +6,7 @@
 	.globl ne_mod_hdr
 ne_mod_hdr:
 	.quad	0x50524E454D4F4431		/* "PRNEMOD1" */
-	.long	5				/* NE_ABI */
+	.long	6				/* NE_ABI */
 	.long	__mod_size
 	.long	0				/* crc */
 	.long	__mod_bss_size
@@ -28,3 +28,4 @@ ne_mod_hdr:
 	.quad	h_usleep			/* ABI 4 (ne17) */
 	.quad	h_pmk				/* ABI 5 (ne34) */
 	.quad	h_pml
+	.quad	ne_btpad_run			/* ABI 6 (ne65bt) */

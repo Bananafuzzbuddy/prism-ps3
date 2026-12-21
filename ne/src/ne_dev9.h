@@ -9,14 +9,22 @@
 /* ne16: the .cht file and its pair table (ne_cht.c) take XBUF's unused tail; the adapter's state (65008 bytes on ne15)
  * must end below it, and install checks only the adapter's part for zero (the table is written after install). */
 #define NE_CHT_BASE		0x31F0000ULL
-#define NE_CHT_END		NE_WL_BASE
+#define NE_CHT_END		NE_HCP_BASE
+/* ne67hcp (usbhs step 1): the host-controller snapshot (ne_hcprobe.c), between the .cht area's end (0x31FB001) and
+ * 0x31FB100 (where ne65cht's cheat state starts in that line). Zeroed by the boot clear like all of XBUF. */
+#define NE_HCP_BASE		0x31FB040ULL
+#define NE_HCP_END		0x31FB100ULL
 /* W7 (12-15): the Wi-Fi driver's buffers (ne_wl.c) take the patch table's unused tail (it uses 45 KB) */
 #define NE_WL_BASE		0x31FB800ULL
 #define NE_WL_END		NE_XBUF_END
 /* 12-04: the PS2 USB port's state (ne_usbh.c: OHCI + headset + mic ring, ~19 KB) takes XBUF's middle 64 KB; the module's
  * own .bss had ~4.6 KB left before NE_DATA_END. The adapter's state must end below it (asserted in ne_dev9.c). */
 #define NE_USBH_BASE		0x31E0000ULL
-#define NE_USBH_END		NE_CHT_BASE
+#define NE_USBH_END		NE_UHS_BASE
+/* ne68uhs (usbhs step 2): our EHCI0 controller page (QHs, qTDs, small buffer, state), page-aligned, mapped for UHC0's
+ * device. The USB-port state above is 60096 bytes (12-18) and ends at 0x31EEAC0; its own assert keeps it below. */
+#define NE_UHS_BASE		0x31EF000ULL
+#define NE_UHS_END		NE_CHT_BASE
 #define NE_STOP_SLOT_BOOT	0x720DB8ULL	/* what boot 0x1ec84 puts in slot 0xb241c0: {0x11f18c, toc 0x751280} */
 
 typedef struct
@@ -32,6 +40,7 @@ extern int ne_dev9_live;		/* = cfg udp: a counters datagram every second from ti
 int  ne_dev9_install(const u8 mac[6]);
 /* 12-04: the stop handler is static (d9_stop); the slot belongs to ne_stop.c */
 void ne_dev9_poll(void);
+int  ne_dev9_on(void);		/* ne66ns: the adapter is installed (its poll also drains the NIC) */
 u64  ne_dev9_timer(u64 a, u64 b);
 int  ne_dev9_arm(void);
 u64  ne_dev9_mbox(u64 ls, u64 value);

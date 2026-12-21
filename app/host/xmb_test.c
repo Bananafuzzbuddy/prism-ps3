@@ -550,7 +550,7 @@ static void t_gate(void)
 	}
 	ok("T39 the L1 line is Bananafuzzbuddy's, word for word", !strcmp(XMB_L1_LINE, "Hold L1 while signing in to keep the face off for that start."),
 		XMB_L1_LINE);
-	ok("T39 the warning says what happens (the coordinator's words, 12-04)", !strcmp(XMB_WARN_LINE, "Only tested on 4.93 CEX Cobra 8.5 (Evilnat). "
+	ok("T39 the warning says what happens (the coordinator's words, 12-04)", !strcmp(XMB_WARN_LINE, "Only tested on 4.93 PEX Cobra 8.5 (Evilnat). "
 		"On other system software it may freeze the XMB at start-up. If that happens, restart; if it happens again, hold L1 while "
 		"signing in, then turn it off here."), XMB_WARN_LINE);
 	/* Off works whatever the gate says */
@@ -614,7 +614,7 @@ static void t_pins(void)
 		&& XMB_PIN_MODULE_SIZE == WANT_MODULE_SIZE, XMB_PIN_MODULE);
 	ok("T40 xmb_pins.h: the font pin is build/face/font_cov.bin", !strcmp(XMB_PIN_FONT, WANT_FONT_SHA) && XMB_PIN_FONT_SIZE == WANT_FONT_SIZE,
 		XMB_PIN_FONT);
-	ok("T41 the VSH table: the E01's 4.93 CEX Cobra 8.5 vsh.self, 3136560 bytes, 4135c4a5...", real[0].size == 3136560ULL && real[0].sha
+	ok("T41 the VSH table: the E01's 4.93 PEX Cobra 8.5 vsh.self, 3136560 bytes, 4135c4a5...", real[0].size == 3136560ULL && real[0].sha
 		&& !strcmp(real[0].sha, "4135c4a5afa2e1ea59676685319d52ef51aa9df1b48b532b098309b922e471d6") && real[1].sha == NULL, "differs");
 	/* a shipped file that is not the pinned build: refused before anything is written */
 	console(0, WM_PLUGIN);

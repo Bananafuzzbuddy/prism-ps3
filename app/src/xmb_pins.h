@@ -18,7 +18,7 @@
  * /dev_flash/vsh/module/vsh.self is not listed here is never offered On (Off always is). Add a row per build the
  * face has been tested on: { size in bytes, sha256 hex, what it is }. */
 #define XMB_VSH_TABLE \
-	{ 3136560ULL, "4135c4a5afa2e1ea59676685319d52ef51aa9df1b48b532b098309b922e471d6", "4.93 CEX, Cobra 8.5 (the E01)" }, \
+	{ 3136560ULL, "4135c4a5afa2e1ea59676685319d52ef51aa9df1b48b532b098309b922e471d6", "4.93 PEX, Cobra 8.5 (the E01)" }, \
 	{ 0, 0, 0 }
 
 #endif
