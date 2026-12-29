@@ -2,7 +2,10 @@
  * marked as a DS3 in lv2 at every start and gives no input. This clears the mark and has VSH send its saved record again,
  * for EVERY hid slot that holds a DS4. Loaded once per XMB start. Writes no registry. Made by mkrel.py from btfixb.c.
  * Spec: lr/re_notes/vsh_lv2_bt_fixB_proof_run_spec_2026-12-15.md. NEVER log an address, a name or raw buffers.
- * A pad that is already connected keeps its dead service until it is turned off and on once (lv2 0xf1a6c). */
+ * A pad that is already connected keeps its dead service until it is turned off and on once (lv2 0xf1a6c).
+ * 0.98 (rel_fw, 2026-12-21): before anything else the module reads Prism's fw_row.bin and checks every guard word against
+ * the live XMB (fwguard.h = lr/app/src/fwguard.h, the same file). No file, a damaged file or one wrong word: one log
+ * line and nothing else. So after a change of system software it stays off until Prism has started once there. */
 #define PLUGIN_NAME "btfix"
 #define PLUGIN_WORKER_STACK 0x8000
 #include "plugin.h"
@@ -10,6 +13,10 @@
 
 extern u64 GetCurrentRunningMode(void);
 extern u64 xsetting_5FB90B89(void);
+extern u64 cellFsRead(s32 fd, void *buf, u64 nbytes, u64 *nread);
+
+#define FWG_PEEK(a) (*(const volatile u32 *)(u64)(a))
+#include "fwguard.h"
 
 #define A32(p) ((u64)(u32)(u64)(p))
 #define SC_BT_CTL  635
@@ -32,6 +39,26 @@ static u64 g_boot[4];
 static u32 g_quiet;                     /* 1 = a later pass: say nothing until there is something to repair */
 #define PASSES     13                   /* one at once, then every 5 s for a minute: VSH's own init may not be over yet */
 #define PASS_GAP   5000000
+
+static unsigned char g_row[FWG_FILE_MAX + 4] __attribute__((aligned(16)));
+
+/* 1 = fw_row.bin is whole and the live XMB holds every one of its guard words. Never logs an address or a word. */
+static int fw_ok(void)
+{
+	static const char *const k[] = { " at=", " guards=" };
+	s32 fd = -1;
+	u64 got = 0;
+	u32 v[2] = { 0, 0 };
+	int r = FWG_MISSING;
+
+	if ((s32)cellFsOpen(FWG_PATH, 0, &fd, 0, 0) == 0) {
+		if ((s32)cellFsRead(fd, g_row, sizeof g_row, &got) != 0) got = 0;
+		cellFsClose(fd);
+		r = fwg_check(g_row, (u32)got, &v[0], &v[1]);
+	}
+	log_kv(cursor, fwg_why(r), 2, k, v);
+	return r == FWG_OK;
+}
 
 static u32 entry(u32 table, u32 at) { return *(const volatile u32 *)(u64)(table + at); }
 
@@ -105,6 +132,7 @@ static void plugin_main(void)
 	static const char *const kn[] = { " repaired=", " failed=" }, *const kb[] = { " type=", " ret=" };
 	u32 table, idx, pass, t, res, v[2], n[3] = { 0, 0, 0 }, done = 0;
 
+	if (!fw_ok()) return;                   /* 0.98: not the XMB the row describes, or no row: nothing at all */
 	while (!plugin_stop && (u32)GetCurrentRunningMode() != 0)
 		plugin_sleep(500000);
 	if (plugin_stop) return;

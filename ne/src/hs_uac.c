@@ -152,5 +152,5 @@ int hs_uac_parse(const unsigned char *cfg, unsigned len, hs_uac_t *u)
         find_mic_fu(ac, end, u);
     else
         u->mic_vol_ch = u->mic_mute_ch = 0xff;
-    return u->spk.found && u->mic.found;
+    return u->mic.found;                    /* a microphone alone is enough: a game that asks for one never plays to it */
 }

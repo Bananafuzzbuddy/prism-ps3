@@ -47,6 +47,7 @@
 #include "check.h"
 #include "ne_install.h"	/* NE_INSTALLED */
 #include "ne_gate.h"	/* usb_ps2_note */
+#include "exfcopy_core.h"	/* 0.99: PS1 / PSP / PS3 images copied from an exFAT part */
 int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
 
 #define BD		"/dev_bdvd"
@@ -67,6 +68,7 @@ typedef struct
  * disk with no question, a disc already copied there is not copied again, and rip_out names the image to start */
 static int rip_auto;
 static char rip_out[300];
+int (*rip_have_id)(const char *id, char *path, int path_n);	/* 0.98, rip.h */
 #define RIP_HDD	1	/* devs[1] = /dev_hdd0 */
 
 static dev_t_ devs[] = {
@@ -709,7 +711,7 @@ static void draw_pick(int sel, int asking, int yes)
 		else if (ps2_img && i >= 2 && i <= 9 && ok)
 		{
 			/* v0.78; 12-16: what it can do there depends on the console (ne_gate.h) */
-			const char *note = usb_ps2_note(chk.nonbc, chk.ne == NE_INSTALLED);
+			const char *note = usb_ps2_note_hen(chk.nonbc, chk.ne == NE_INSTALLED, chk.hen);
 
 			snprintf(ln, sizeof ln, "%s free%s%s%s", a, bigfile && !note[0] ? ", as parts under 4 GB" : "", note[0] ? "  " "\x7f" "  " : "", note);
 		}
@@ -1457,6 +1459,7 @@ typedef struct
 } cdest_t;
 static cdest_t cdl[16], cd_to;	/* v0.78: the USB drives too */
 static int n_cdl;
+static int cd_whole;	/* 0.99: the chooser is placing images that are never written in parts and never deleted afterwards */
 
 static void cd_hdd(cdest_t *c)
 {
@@ -1554,7 +1557,7 @@ static void cd_scan(int not_slot)
 static int cd_fits(int i, u64 need, u64 big, char *why, int wn)
 {
 	why[0] = 0;
-	if (cdl[i].kind == CD_FAT && big >= 0xFFFFFFFFull && cdl[i].slot < 0)
+	if (cdl[i].kind == CD_FAT && big >= 0xFFFFFFFFull && (cdl[i].slot < 0 || cd_whole))
 		snprintf(why, wn, "a game is over 4 GB: FAT32 cannot hold it");
 	else if (cdl[i].kind == CD_FAT && big >= 0xFFFFFFFFull)
 		snprintf(why, wn, "a game is over 4 GB: FAT32 holds it only in parts (copy it to the hard disk first)");
@@ -1623,7 +1626,8 @@ static int cd_choose(const char *what, u64 need, u64 big, int many)
 			y += step;
 		}
 		if (y + 10 < 372)
-		text_centre(F_SMALL, 320, y + 10, 0, FAINT, many ? "They stay where they are too, unless you say otherwise next." : "It stays where it is too, unless you say otherwise next.");
+		text_centre(F_SMALL, 320, y + 10, 0, FAINT, cd_whole ? (many ? "They stay where they are too." : "It stays where it is too.")
+			: many ? "They stay where they are too, unless you say otherwise next." : "It stays where it is too, unless you say otherwise next.");
 		legend_line();
 		{
 			int x = legend_item(LEFT, 0, NULL, "Choose");
@@ -2155,6 +2159,293 @@ static int copy_card_ps2(const game_t *g, char *msg, int msg_n)
 	return 0;
 }
 
+/* ---- 0.99: a PS1, PSP or PS3 image on an exFAT part (a card's, or a USB drive's) copied to the hard disk or to a
+ * FAT32 part or drive (Bananafuzzbuddy, 12-25: a PS3 image on the SD card's exFAT part, "Copy to another device", ended in
+ * "Could not find the game's files": game_files() has no files for a game GameOS cannot open). ----
+ * Read through Prism's own reader as ps3sd.c / pspsd.c play it (lr_fs_open_exfat on the game's own device), written
+ * through the system. The rules are exfcopy_core.c's, tested on the PC: what files the game is (a PS1 image's .cue and
+ * the tracks it names, a PSP image's picture), every file as <name>.part first, the image renamed last, and on any
+ * failure or Circle nothing this copy made is left. The source is only opened and read: no call here, and none in
+ * exfcopy_core.c, writes to it or deletes from it, and "delete the original afterwards" is not offered for these.
+ * Not offered as a place to copy to: the card or drive the game is on (it is being read sector by sector), and a
+ * card's exFAT part (exfat_w.c's writer is used for PS2 images only). An image over 4 GB goes to the hard disk only. */
+static int img_exfat(int plat, const game_t *g)
+{
+	return g->exfat && g->kind < 4 && (plat == P_PS1 || plat == P_PSP || (plat == P_PS3 && g->kind == 0)) && game_raw_dev(g) != 0;
+}
+
+static s32 xi_out = -1;
+static u64 xi_last;
+
+static int xi_src_open(void *c, const char *rel, uint64_t *size)
+{
+	u64 z = 0;
+	int r = lr_fs_open_exfat(rel, &z);
+
+	(void)c;
+	*size = z;
+	return r;
+}
+
+static int xi_src_read(void *c, uint64_t off, void *b, uint32_t n)
+{
+	(void)c;
+	return lr_file_read(off, (u8 *)b, n);
+}
+
+static int xi_exists(void *c, const char *p)
+{
+	sysFSStat st;
+
+	(void)c;
+	return sysFsStat(p, &st) == 0;
+}
+
+static int xi_create(void *c, const char *p)
+{
+	(void)c;
+	xi_out = -1;
+	if (sysFsOpen(p, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &xi_out, NULL, 0) != 0)
+		return -1;
+	sysFsChmod(p, 0777);
+	return 0;
+}
+
+static int xi_write(void *c, const void *b, uint32_t n)
+{
+	u64 w = 0;
+
+	(void)c;
+	return sysFsWrite(xi_out, b, n, &w) == 0 && w == n ? 0 : -1;
+}
+
+static int xi_close(void *c)
+{
+	int r = xi_out >= 0 ? sysFsClose(xi_out) : 0;
+
+	(void)c;
+	xi_out = -1;
+	return r ? -1 : 0;
+}
+
+static int xi_rename(void *c, const char *a, const char *b)
+{
+	(void)c;
+	return sysLv2FsRename(a, b) != 0 ? -1 : 0;
+}
+
+static void xi_unlink(void *c, const char *p)
+{
+	(void)c;
+	sysFsUnlink(p);
+}
+
+static int xi_tick(void *c, const char *name, uint64_t d, uint64_t t)
+{
+	(void)c;
+	(void)t;
+	done = d;
+	if (done - xi_last >= (4u << 20) || tb() - t_shown > TB_HZ / 2)
+	{
+		show(name);
+		t_shown = tb();
+		xi_last = done;
+		if ((pressed() & PAD_CIRCLE) || app_events())
+		{
+			stop = 1;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void xi_log(void *c, const char *l)
+{
+	(void)c;
+	logf_("%s", l);
+}
+
+static int xi_plat(int plat)
+{
+	return plat == P_PS1 ? EXFC_PS1 : plat == P_PSP ? EXFC_PSP : EXFC_PS3;
+}
+
+/* 1 = the place chosen is on the card or drive the game itself is on */
+static int xi_same_device(const game_t *g)
+{
+	int usb = g->where >= 3 && g->where <= 10;
+
+	if (cd_to.kind != CD_FAT)
+		return 0;
+	if (usb)
+		return cd_to.slot < 0 && !strncmp(cd_to.root, "/dev_usb", 8) && atoi(cd_to.root + 8) == g->where - 3;
+	return cd_to.slot >= 0 && cd_to.slot == g->slot;
+}
+
+/* where such an image may go: the hard disk, every other card's FAT32 part, every other USB drive, each with the
+ * platform's own folder. not_slot / not_usb: the card slot or USB port the game is on (-1: none, or several games) */
+static void xi_targets(const char *sub, int not_slot, int not_usb)
+{
+	int i, k = 0;
+
+	cd_scan(not_slot);
+	for (i = 0; i < n_cdl; i++)
+	{
+		if (cdl[i].kind == CD_EXF)
+			continue;
+		if (not_usb >= 0 && cdl[i].kind == CD_FAT && cdl[i].slot < 0 && atoi(cdl[i].root + 8) == not_usb)
+			continue;
+		{
+			char root[sizeof cdl[0].root];
+
+			snprintf(root, sizeof root, "%s", cdl[i].root);
+			cdl[k] = cdl[i];
+			snprintf(cdl[k].dir, sizeof cdl[k].dir, "%s/%s", root, sub);
+		}
+		k++;
+	}
+	n_cdl = k;
+}
+
+static int copy_exfat_image(int plat, const game_t *g, char *msg, int msg_n)
+{
+	static exfc_set set;
+	static const exfc_io io = { NULL, xi_src_open, xi_src_read, xi_exists, xi_create, xi_write, xi_close, xi_rename, xi_unlink, xi_tick, xi_log };
+	int usb = g->where >= 3 && g->where <= 10, r;
+	char src[40], bad[EXFC_NAME];
+	uint64_t did = 0;
+	u64 freeb = 0;
+	u32 bs = 0;
+
+	if (usb)
+		snprintf(src, sizeof src, "the USB drive");
+	else
+		snprintf(src, sizeof src, "the %s card", slot_name(g->slot));
+	logf_("=== copy image from an exFAT part, app v%s: %s", APP_VERSION, g->path);
+	progress(NULL, "ONE MOMENT", title, 0.2f, usb ? "Opening the game on the USB drive" : "Opening the game on the card");
+	/* what the game is made of, measured; the device is let go again before the places to copy to are looked at */
+	lr_fs_forget();
+	r = fsport_attach(game_raw_dev(g));
+	if (r == 0)
+		r = lr_fs_mount();
+	if (r == 0)
+		r = exfc_plan(&io, xi_plat(plat), g->path, &set);
+	fsport_detach();
+	lr_fs_forget();
+	if (r)
+	{
+		logf_("  not measured: %d", r);
+		if (r == EXFC_E_MANY)
+			snprintf(msg, msg_n, "%s is made of more files than Prism copies at once", g->shown);
+		else
+			snprintf(msg, msg_n, "Could not open the game on %s (%d)", src, r);
+		return 0;
+	}
+	total = set.total;
+	nfiles = set.n;
+	logf_("  %d files, %llu bytes, the largest %llu; named by the .cue but not there: %d", set.n, (unsigned long long)set.total,
+		(unsigned long long)set.biggest, set.n_missing);
+	if (!batch_n)
+	{
+		cd_whole = 1;
+		xi_targets(set.sub, usb ? -1 : g->slot, usb ? g->where - 3 : -1);
+		r = cd_choose(g->shown, set.total, set.biggest, 0);
+		cd_whole = 0;
+		if (!r)
+		{
+			snprintf(msg, msg_n, "Nothing copied");
+			return 0;
+		}
+	}
+	if (cd_to.kind != CD_HDD && cd_to.kind != CD_FAT)
+	{
+		snprintf(msg, msg_n, "Nothing copied");		/* never chosen: xi_targets offers no other kind */
+		return 0;
+	}
+	if (xi_same_device(g))
+	{
+		snprintf(msg, msg_n, "%s is on that card or drive itself: copy it to another place", g->shown);
+		return 0;
+	}
+	if (cd_to.kind == CD_FAT && set.biggest >= 0xFFFFFFFFull)
+	{
+		snprintf(msg, msg_n, "%s is over 4 GB: FAT32 cannot hold it", g->shown);
+		return 0;
+	}
+	/* first of all: a game that is there already is left as it is, nothing is deleted for it */
+	if (exfc_there(&io, &set, cd_to.dir))
+	{
+		snprintf(msg, msg_n, "%s is already on %s", g->shown, cd_to.name);
+		last_result = 2;
+		return 0;
+	}
+	/* what a cut-off copy of this game left in that folder (its own "<name>.part" files, exfcopy_core.h) must not count
+	 * as used room: taken away before the room is measured, and only now that a copy is really wanted */
+	exfc_sweep(&io, &set, cd_to.dir);
+	if (sysFsGetFreeSize(cd_to.root, &bs, &freeb) == 0 && (u64)bs * freeb < set.total + (64ull << 20))
+	{
+		snprintf(msg, msg_n, "Not enough room on %s: %.1f GB needed, %.1f GB free", cd_to.name, set.total / 1073741824.0,
+			(double)bs * freeb / 1073741824.0);
+		return 0;
+	}
+	buf = (u8 *)malloc(BUF_SZ);
+	if (!buf)
+	{
+		snprintf(msg, msg_n, "Out of memory");
+		return 0;
+	}
+	sysFsMkdir(cd_to.dir, 0777);
+	lr_fs_forget();
+	r = fsport_attach(game_raw_dev(g));
+	if (r == 0)
+		r = lr_fs_mount();
+	if (r)
+	{
+		fsport_detach();
+		lr_fs_forget();
+		free(buf);
+		buf = NULL;
+		snprintf(msg, msg_n, "Could not open the game on %s (%d)", src, r);
+		return 0;
+	}
+	show_head = cd_to.kind == CD_HDD ? "COPYING TO THE HARD DISK" : cd_to.slot < 0 ? "COPYING TO THE USB DRIVE" : "COPYING TO THE CARD";
+	t0 = tb();
+	done = 0;
+	xi_last = 0;
+	show("starting");
+	r = exfc_copy(&io, &set, cd_to.dir, buf, BUF_SZ, &did, bad, sizeof bad);
+	fsport_detach();
+	lr_fs_forget();
+	free(buf);
+	buf = NULL;
+	show_head = "COPYING THE DISC";
+	logf_("image copy ended %d (%s): %llu of %llu bytes", r, bad, (unsigned long long)did, (unsigned long long)total);
+	if (r == EXFC_THERE)
+	{
+		snprintf(msg, msg_n, "%s is already on %s", g->shown, cd_to.name);
+		last_result = 2;
+	}
+	else if (r == EXFC_E_STOP)
+		snprintf(msg, msg_n, "Stopped: nothing kept on %s", cd_to.name);
+	else if (r == EXFC_E_MAKE && !did)
+		snprintf(msg, msg_n, "Could not write to %s", cd_to.name);
+	else if (r)
+		snprintf(msg, msg_n, "The copy stopped at %.0f MB (%s, %d): nothing kept", did / 1e6,
+			r == EXFC_E_READ || r == EXFC_E_OPEN || r == EXFC_E_SIZE ? (usb ? "USB drive read" : "card read") : "write", r);
+	else
+	{
+		double secs = (double)(tb() - t0) / TB_HZ;
+
+		if (set.n_missing)
+			/* the title cut to 36 and no place name: the line is drawn whole only up to about 600 wide (measured 12-25) */
+			snprintf(msg, msg_n, "%.36s copied. A file its .cue names was not on the source.", g->shown);
+		else
+			snprintf(msg, msg_n, "%s copied to %s: %.0f MB in %d:%02d", g->shown, cd_to.name, total / 1e6, (int)secs / 60, (int)secs % 60);
+		last_result = 1;
+	}
+	return 0;
+}
+
 int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int msg_n)
 {
 	char dst[300], m[300];
@@ -2210,6 +2501,27 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 		move_unchecked = verify_bad = 0;
 		pad_last = pad_fn ? pad_fn() : 0;	/* the X that chose this is not a Circle */
 		r = copy_card_ps2(g, msg, msg_n);
+		logf_("result: %s", msg);
+		return r;
+	}
+	if (img_exfat(plat, g))
+	{
+		/* 0.99: a PS1, PSP or PS3 image on an exFAT part (copy_exfat_image). The original always stays */
+		pad_fn = pad;
+		total = done = t_rd = t_wr = 0;
+		nfiles = ndirs = nfile_at = bigfile = stop = 0;
+		first_bad[0] = 0;
+		t0 = tb();
+		if (batch_n)
+			snprintf(title, sizeof title, "%d of %d: %s", batch_k, batch_n, g->shown);
+		else
+		{
+			snprintf(title, sizeof title, "%s", g->shown);
+			move_after = moved_n = 0;
+		}
+		move_unchecked = verify_bad = 0;
+		pad_last = pad_fn ? pad_fn() : 0;
+		r = copy_exfat_image(plat, g, msg, msg_n);
 		logf_("result: %s", msg);
 		return r;
 	}
@@ -2273,7 +2585,7 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 		}
 		if (!n)
 		{
-			snprintf(msg, msg_n, "Could not find the game's files");
+			snprintf(msg, msg_n, "%s", game_files_why()[0] ? game_files_why() : "Could not find the game's files");	/* 0.99: the reason */
 			goto out;
 		}
 		snprintf(dest_sub, sizeof dest_sub, plat == P_PS1 ? "PSXISO" : plat == P_PSP ? "PSPISO" : plat == P_PS2 ? "PS2ISO" : "PS3ISO");
@@ -2481,6 +2793,7 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 	static const char *const pn[N_PLAT] = { "PS1", "PS2", "PS3", "PSP" };
 	char m[300], why1[220], where[40];
 	int k, d = -1, card = 0, other = 0, common = -2, anybig = 0, ok = 0, there = 0, bad = 0, stopped = 0, usbx = 0;
+	int ximg = 0;	/* 0.99: marked PS1 / PSP / PS3 images on an exFAT part (copy_exfat_image) */
 	u64 sum = 0, biggest = 0, t_all;
 
 	why1[0] = 0;
@@ -2503,6 +2816,47 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 			other++;
 	}
 	logf_("=== copy %d marked %s games, app v%s (%d read by Prism, %d of them on a USB drive)", n, pn[plat], APP_VERSION, card, usbx);
+	for (k = 0; k < n; k++)
+		ximg += img_exfat(plat, &list[k]);
+	if (ximg && ximg != n)
+	{
+		snprintf(msg, msg_n, "Nothing copied: mark games on an exFAT part and other games separately.");	/* 520 wide */
+		return -1;
+	}
+	if (ximg)
+	{
+		/* 0.99: all of them images on an exFAT part: the place is chosen once, by their sizes together; each is measured
+		 * with its side files and checked for room again when its turn comes. The originals stay */
+		char what[60];
+		int slot1 = -2, usb1 = -2;
+
+		for (k = 0; k < n; k++)
+		{
+			int u = list[k].where >= 3 && list[k].where <= 10;
+			int sl = u ? -1 : list[k].slot, up = u ? list[k].where - 3 : -1;
+
+			sum += list[k].size;
+			if (list[k].size > biggest)
+				biggest = list[k].size;
+			slot1 = slot1 == -2 || slot1 == sl ? sl : -1;
+			usb1 = usb1 == -2 || usb1 == up ? up : -1;
+		}
+		logf_("  %d images on an exFAT part, %llu bytes in all, the largest %llu", n, (unsigned long long)sum, (unsigned long long)biggest);
+		cd_whole = 1;
+		xi_targets(exfc_sub(xi_plat(plat)), slot1, usb1);
+		snprintf(what, sizeof what, "%d marked games", n);
+		k = cd_choose(what, sum, biggest, 1);
+		cd_whole = 0;
+		if (!k)
+		{
+			snprintf(msg, msg_n, "Nothing copied");
+			return -1;
+		}
+		move_ok = 0;
+		move_after = 0;
+		snprintf(where, sizeof where, "%.*s", (int)sizeof where - 1, cd_to.name);
+		goto run;
+	}
 	if (card && other)
 	{
 		snprintf(msg, msg_n, "Nothing copied: some marked games are on %s and some on the hard disk or a FAT32 drive. Mark one kind at a time.",
@@ -2639,6 +2993,7 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 		}
 		snprintf(where, sizeof where, "%s", devs[d].name);
 	}
+run:
 	batch_n = n;
 	batch_d = d;
 	t_all = tb();

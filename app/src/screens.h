@@ -42,7 +42,8 @@ enum { DO_NOTHING, DO_START, DO_RESCAN, DO_QUIT, DO_PROBE, DO_RIP,
 	DO_PSPL_PPS,
 	DO_DELMARKED_ASK, DO_DELMARKED,	/* v0.75: every marked game, after the same two questions */
 	DO_WM_ADD_MARKED, DO_WM_DEL_MARKED,	/* v0.78: the marked card games in / out of webMAN's list */
-	DO_PSPL_DEF, DO_CARD_ROW, DO_GS_RESET, DO_CARD_DEF, DO_SERVER_ROW, DO_SERVER_DEF };	/* 0.97 test 4: the game page */
+	DO_PSPL_DEF, DO_CARD_ROW, DO_GS_RESET, DO_CARD_DEF, DO_SERVER_ROW, DO_SERVER_DEF,	/* 0.97 test 4: the game page */
+	DO_CARD2_ROW, DO_CARD2_DEF };	/* 0.99: the game page's slot 2 row (card2.h) */
 
 extern unsigned frame;		/* 1/60 s since the app started */
 extern unsigned long long ui_now_s;	/* v0.67: the console clock, seconds (main.c keeps it; for "2 hours ago") */
@@ -52,6 +53,7 @@ extern u64 ui_t_bgcopy, ui_t_backdrop;
 
 void ui_prepare(void);		/* after games_scan(): titles, covers, letters, A-Z */
 void ui_draw(void);
+void ui_page_stale(void);	/* 0.99: the game page's rows are built again at its next frame (after a row's list has closed) */
 int  ui_pad(unsigned pressed, unsigned held);	/* returns DO_* */
 const void *ui_chosen(void);	/* the game_t to start */
 unsigned ui_nav_sig(void);	/* v0.72: changes when the pad moved or changed something (for the menu sounds) */
@@ -79,6 +81,13 @@ int ui_home_quiet(void);	/* 1.00: HOME with nothing over it (the XMB face's bar 
 
 /* settings.c */
 void settings_open(void);
+#ifdef PRISM_HOME_BAR
+/* 0.99 (Bananafuzzbuddy 12-25): HOME's network and controller icons open the Settings page with only their rows */
+enum { SET_GROUP_ALL, SET_GROUP_NET, SET_GROUP_PAD };
+void settings_open_group(int g);
+const char *settings_net_words(void);	/* a few words for HOME: the game server set, or that none is */
+void ui_home_bar_go(int k);		/* the PC renderer's way to an icon of the bar (BAR_*; -1: back to the tiles) */
+#endif
 void settings_draw(void);
 int  settings_pad(unsigned pressed);		/* DO_* for main, or -1 = back to HOME */
 void settings_autostart_changed(void);	/* v0.28: re-read the switch after main flipped it */

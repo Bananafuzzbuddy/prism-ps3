@@ -27,6 +27,23 @@ int  dp_find(const char *name);		/* its index, or -1 */
 int  dp_suggest(const char *serial);	/* the preset suggested for this serial, or -1 */
 int  dp_parse_line(const char *line, dp_preset *p);	/* 1 = a preset, 0 = blank / comment, -1 = bad */
 
+/* 0.98 L3 (resume/PLAN_1.00_dns_auto_2026-12-20.md section 3; Bananafuzzbuddy 12-20: L3, then L1, then L2): one line per game, so
+ * no preset's serial list grows past DP_SERIALS (the 0.97 format refused a 328-char line, and with it the file):
+ *     @SERIAL | preset | patch | source       (patch "-" or a prism_ne.cht block name; source = where the fact is from)
+ * A game line wins over the presets' own serial lists. Built in: lr/ps2_patches/W1_DNS_TABLE_RESEARCH_2026-12-21.md
+ * (Area 51 left out until it has played online, Bananafuzzbuddy 12-20). */
+#define DP_GAMES	128
+#define DP_LINE		512	/* the longest line read (0.97: 300) */
+typedef struct
+{
+	char serial[16];	/* letters and digits only: "SCUS97275" */
+	char preset[DP_NAME];
+	char patch[24];
+} dp_game;
+int  dp_game_count(void);
+const dp_game *dp_game_get(int k);
+int  dp_parse_game(const char *line, dp_game *g);	/* 1 = a game line, 0 = not one (no '@'), -1 = bad */
+
 enum { DP_ADDED, DP_FIXED, DP_READY, DP_ROUTER_FIRST, DP_NONE, DP_FULL, DP_FAILED, DP_RESTORED };
 
 /* dir/part gets the preset (steps 1-7 of the spec): DP_ADDED (a new setting), DP_FIXED (Prism's setting of that

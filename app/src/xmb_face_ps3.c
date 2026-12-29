@@ -7,6 +7,7 @@
 #include <sys/file.h>	/* sysLv2FsRename */
 #include "xmb_face.h"
 #include "xmb_pins.h"
+#include "check.h"	/* 0.98: chk.fw_mods for xmb_fw_check */
 
 static const xmb_vsh_t vsh_table[] = { XMB_VSH_TABLE };
 static const xmb_pins_t pins = { vsh_table, XMB_PIN_MODULE, XMB_PIN_MODULE_SIZE, XMB_PIN_FONT, XMB_PIN_FONT_SIZE };
@@ -183,4 +184,11 @@ void xmb_face_startup(char *msg, int n)
 	if (p_exists(XMB_SCRIPT_OLD) || p_exists(XMB_SCRIPT_NEW) || p_exists(XMB_MODULE XMB_TMP_SUFFIX) || p_exists(XMB_FONT XMB_TMP_SUFFIX))
 		xmb_recover(&ops);
 	xmb_default(&ops, XMB_FACE_DEFAULT_ON, msg, n);
+	{
+		/* 0.98: still on after other system software went in: Off (xmb_face.h). chk is this start's (main.c: check_console first) */
+		char m[220];
+
+		if (xmb_fw_check(&ops, (chk.fw_mods & FW_FACE) != 0, m, (int)sizeof m) != 0 && m[0])
+			snprintf(msg, n, "%s", m);
+	}
 }

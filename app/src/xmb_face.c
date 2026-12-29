@@ -349,6 +349,16 @@ static int load_pinned(const xmb_ops_t *o, const char *path, const char *sha, un
 	return 0;
 }
 
+/* 0.98: the size of vsh.self as text, "0\n" when it cannot be had; the length */
+static int vsh_size_text(const xmb_ops_t *o, char *t, int n)
+{
+	unsigned long long sz = 0;
+
+	if (o->size(XMB_VSH, &sz) != 0)
+		sz = 0;
+	return snprintf(t, (size_t)n, "%llu\n", sz);
+}
+
 int xmb_on(const xmb_ops_t *o, int gate, int confirmed, char *msg, int n)
 {
 	const xmb_pins_t *p = o->pins;
@@ -420,6 +430,24 @@ int xmb_on(const xmb_ops_t *o, int gate, int confirmed, char *msg, int n)
 			goto done;
 		}
 	}
+	/* 0.98: the yes to the warning is kept for this vsh.self, written and read back BEFORE autoexec.bat changes, so that
+	 * xmb_fw_check can tell it from a face left on by other system software. Tested system software keeps none. */
+	if (gate == XG_VSH)
+	{
+		char t[32];
+		int tl = vsh_size_text(o, t, (int)sizeof t);
+
+		if (o->write(XMB_UNTESTED, (const unsigned char *)t, (unsigned long long)tl) != 0
+		    || !same(o, XMB_UNTESTED, (const unsigned char *)t, (unsigned long long)tl))
+		{
+			o->unlink(XMB_UNTESTED);
+			snprintf(msg, n, "Could not keep your answer on the hard disk. autoexec.bat is unchanged.");
+			r = -11;
+			goto done;
+		}
+	}
+	else if (o->exists(XMB_UNTESTED))
+		o->unlink(XMB_UNTESTED);
 	if (!had_old || on != (unsigned long long)tn || memcmp(old, out, (size_t)tn))
 	{
 		if (had_old && !o->exists(XMB_SCRIPT_BACKUP))
@@ -524,6 +552,8 @@ int xmb_off(const xmb_ops_t *o, char *msg, int n)
 	}
 	if (!r && flag_error)
 		r = -10;
+	if (o->exists(XMB_UNTESTED))	/* 0.98: a yes to the warning ends with the face */
+		o->unlink(XMB_UNTESTED);
 	logf_(o, "off", r);
 	if (r == -3 || r == -8)
 		snprintf(msg, n, r == -8 ? "/dev_hdd0/autoexec.bat could not be read: left alone. The face's files are deleted."
@@ -603,4 +633,27 @@ int xmb_default(const xmb_ops_t *o, int default_on, char *msg, int n)
 	if (g != XG_OK || xmb_state(o))
 		return 0;	/* never on an untested VSH: nobody said yes to the warning */
 	return xmb_on(o, g, 0, msg, n);
+}
+
+/* 0.98 (xmb_face.h): the face left on by other system software is taken out at Prism's start */
+int xmb_fw_check(const xmb_ops_t *o, int known, char *msg, int n)
+{
+	unsigned char *d = NULL;
+	unsigned long long dn = 0;
+	char t[32], m[220];
+	int tl, kept = 0, r;
+
+	msg[0] = 0;
+	if (known || !xmb_state(o))
+		return 0;
+	tl = vsh_size_text(o, t, (int)sizeof t);
+	if (o->read(XMB_UNTESTED, &d, &dn) == 0)
+		kept = dn == (unsigned long long)tl && !memcmp(d, t, (size_t)tl) && strcmp(t, "0\n") != 0;
+	free(d);
+	if (kept)
+		return 0;
+	r = xmb_off(o, m, (int)sizeof m);
+	logf_(o, "fw check: off", r);
+	snprintf(msg, n, "%s", r ? m : XMB_FW_OFF_LINE);
+	return r ? r : 1;
 }

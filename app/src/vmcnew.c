@@ -80,16 +80,24 @@ void vmc_stamp(unsigned long long unix_s, u8 out[8])
 	put16(out + 6, (u32)y);
 }
 
-/* img: VMC_PS2_BYTES. stamp: the 8-byte time the two root entries carry (vmc_stamp) */
-void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
+/* a card's size-dependent numbers. 8 MB: measured on the PS3's own card (above). 32 MB: the same layout scaled,
+ * worked out against the real card and ps2mcfs (lr/netemu_card32/mk32mb.py PARAMS; used on the slim 2026-12-24).
+ * room: the clusters the main folder owns from the start (1 = what the PS3 and a game's format give). */
+typedef struct { u32 clusters, alloc_offset, alloc_end, fat_cl, bb1, bb2, cardform, room; } ps2_geo;
+static const ps2_geo GEO8 = { 8192, 41, 8135, 32, 1023, 1022, 0x1F41, 1 };
+static const ps2_geo GEO32 = { 32768, 137, 32615, 128, 4095, 4094, 0x7D01, VMC_ROOM32 };
+
+/* img: clusters x 2 pages x 528 bytes. stamp: the 8-byte time the two root entries carry (vmc_stamp) */
+static void ps2_image(u8 *img, const u8 stamp[8], const ps2_geo *g)
 {
 	static const char magic[] = "Sony PS2 Memory Card Format ";	/* 28 characters */
 	static const char version[] = "1.2.0.0";
-	enum { CLUSTERS = 8192, ALLOC_OFFSET = 41, ALLOC_END = 8135, IFC = 8, FAT0 = 9, FAT_CL = 32, PPC = 2 };
+	enum { IFC = 8, FAT0 = 9, PPC = 2 };
+	const u32 CLUSTERS = g->clusters, ALLOC_OFFSET = g->alloc_offset, ALLOC_END = g->alloc_end, FAT_CL = g->fat_cl;
 	u8 pg[PG];
 	u32 fat, c, i;
 
-	memset(img, 0xFF, VMC_PS2_BYTES);
+	memset(img, 0xFF, (size_t)CLUSTERS * PPC * RAWPG);
 
 	/* the superblock */
 	memset(pg, 0xFF, PG);
@@ -104,8 +112,8 @@ void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
 	put32(pg + 0x34, ALLOC_OFFSET);		/* the first cluster files live in */
 	put32(pg + 0x38, ALLOC_END);
 	put32(pg + 0x3C, 0);			/* the root folder's cluster, counted from ALLOC_OFFSET */
-	put32(pg + 0x40, 1023);			/* the two blocks a real card uses while it rewrites one */
-	put32(pg + 0x44, 1022);
+	put32(pg + 0x40, g->bb1);		/* the two blocks a real card uses while it rewrites one */
+	put32(pg + 0x44, g->bb2);
 	put32(pg + 0x50, IFC);			/* the list of indirect FAT clusters: one */
 	/* 0xD0..0x14F: the list of bad blocks, none (FF, set above) */
 	pg[0x150] = 0x02;			/* a PS2 card */
@@ -115,10 +123,10 @@ void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
 	put32(pg + 0x15C, 8);			/* clusters in an erase block */
 	put32(pg + 0x160, 0xFFFFFFFF);
 	memset(pg + 0x164, 0, 12);
-	put32(pg + 0x170, 0x1F41);
+	put32(pg + 0x170, g->cardform);
 	put_page(img, 0, pg);
 
-	/* the indirect FAT: where the FAT's clusters are */
+	/* the indirect FAT: where the FAT's clusters are (at most 128 of them: one page) */
 	memset(pg, 0xFF, PG);
 	for (i = 0; i < FAT_CL; i++)
 		put32(pg + i * 4, FAT0 + i);
@@ -132,15 +140,23 @@ void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
 		for (i = 0; i < 128; i++)
 		{
 			fat = c * 128 + i;
-			put32(pg + i * 4, fat == 0 || fat >= ALLOC_END ? 0xFFFFFFFF : 0x7FFFFFFF);
+			/* [0 .. room-1]: the main folder's chain; then free; from ALLOC_END: end */
+			put32(pg + i * 4, fat + 1 < g->room ? (0x80000000 | (fat + 1))
+				: fat + 1 == g->room || fat >= ALLOC_END ? 0xFFFFFFFF : 0x7FFFFFFF);
 		}
 		put_page(img, FAT0 * PPC + c, pg);
 	}
 
+	/* the main folder's further clusters (32 MB): all zero = entries that do not exist */
+	memset(pg, 0, PG);
+	for (c = 1; c < g->room; c++)
+		for (i = 0; i < PPC; i++)
+			put_page(img, (ALLOC_OFFSET + c) * PPC + i, pg);
+
 	/* the root folder: "." and "..", one entry a page */
 	memset(pg, 0, PG);
 	put16(pg, 0x8427);
-	put32(pg + 4, 2);			/* entries in the root folder */
+	put32(pg + 4, 2 * g->room);		/* entries in the root folder */
 	memcpy(pg + 8, stamp, 8);
 	memcpy(pg + 0x18, stamp, 8);
 	pg[0x40] = '.';
@@ -152,6 +168,25 @@ void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
 	pg[0x40] = '.';
 	pg[0x41] = '.';
 	put_page(img, ALLOC_OFFSET * PPC + 1, pg);
+}
+
+/* img: VMC_PS2_BYTES */
+void vmc_new_ps2_image(u8 *img, const u8 stamp[8])
+{
+	ps2_image(img, stamp, &GEO8);
+}
+
+/* img: VMC_PS2_32_BYTES (vmc.h: the card, then the mark) */
+void vmc_new_ps2_32_image(u8 *img, const u8 stamp[8])
+{
+	u8 *m = img + VMC_PS2_32_CARD;
+
+	ps2_image(img, stamp, &GEO32);
+	memset(m, 0, VMC_MARK_LEN);
+	memcpy(m, VMC_MARK_TEXT, 16);
+	m[0x10] = 0x00;				/* pages, big-endian: 0x00010000 */
+	m[0x11] = 0x01;
+	/* +0x14: the save marker, 0 = clean */
 }
 
 /* img: VMC_PS1_BYTES */
@@ -285,10 +320,13 @@ static void drop_file(const char *p)
 #endif
 }
 
-/* a new empty card, dir/name.VM2 (ps1: .VM1). 0 = made; else why[] says why not and nothing of that name is left */
-int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_s, char *why, int why_n)
+/* a new empty card, dir/name.VM2 (ps1: .VM1). 0 = made; else why[] says why not and nothing of that name is left.
+ * kind: 0 = PS2 8 MB, 1 = PS1, 2 = PS2 true 32 MB (one file with the mark, vmc.h) */
+static int new_card(const char *dir, const char *name, int kind, unsigned long long unix_s, char *why, int why_n)
 {
-	const long len = ps1 ? VMC_PS1_BYTES : VMC_PS2_BYTES;
+	enum { BACK = 65536 };		/* the read-back goes piece by piece: a 32 MB card is not held twice */
+	const int ps1 = kind == 1;
+	const long len = ps1 ? VMC_PS1_BYTES : kind == 2 ? VMC_PS2_32_BYTES : VMC_PS2_BYTES;
 	char path[300], tmp[310];
 	u8 *img, *back = NULL, stamp[8];
 	FILE *f;
@@ -305,7 +343,7 @@ int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_
 	snprintf(path, sizeof path, "%s/%s%s", dir, name, ps1 ? ".VM1" : ".VM2");
 	snprintf(tmp, sizeof tmp, "%s.new", path);
 	img = (u8 *)malloc(len);
-	back = (u8 *)malloc(len);
+	back = (u8 *)malloc(BACK);
 	if (!img || !back)
 	{
 		free(img);
@@ -318,7 +356,10 @@ int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_
 	else
 	{
 		vmc_stamp(unix_s, stamp);
-		vmc_new_ps2_image(img, stamp);
+		if (kind == 2)
+			vmc_new_ps2_32_image(img, stamp);
+		else
+			vmc_new_ps2_image(img, stamp);
 	}
 	f = fopen(tmp, "wb");
 	if (!f || fwrite(img, 1, len, f) != (size_t)len)
@@ -328,8 +369,20 @@ int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_
 	if (!r)
 	{
 		/* read back whole before it gets a card's name */
+		long at = 0;
+
 		f = fopen(tmp, "rb");
-		if (!f || fread(back, 1, len, f) != (size_t)len || fgetc(f) != EOF || memcmp(img, back, len))
+		if (!f)
+			r = -5;
+		while (!r && at < len)
+		{
+			size_t k = (size_t)(len - at < BACK ? len - at : BACK);
+
+			if (fread(back, 1, k, f) != k || memcmp(img + at, back, k))
+				r = -5;
+			at += (long)k;
+		}
+		if (!r && fgetc(f) != EOF)
 			r = -5;
 		if (f)
 			fclose(f);
@@ -352,6 +405,17 @@ int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_
 	sysFsChmod(path, 0666);
 #endif
 	return 0;
+}
+
+int vmc_new(const char *dir, const char *name, int ps1, unsigned long long unix_s, char *why, int why_n)
+{
+	return new_card(dir, name, ps1 ? 1 : 0, unix_s, why, why_n);
+}
+
+/* a new, empty TRUE 32 MB card: one file dir/name.VM2 of VMC_PS2_32_BYTES. Same rules as vmc_new. */
+int vmc_new32(const char *dir, const char *name, unsigned long long unix_s, char *why, int why_n)
+{
+	return new_card(dir, name, 2, unix_s, why, why_n);
 }
 
 /* old_file: the card's file name as it is ("OPL.VM2"); new_name: without the ending. 0 = renamed (new_file[] gets

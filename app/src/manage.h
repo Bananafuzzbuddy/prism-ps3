@@ -9,6 +9,7 @@ int  game_del_plan(int plat, const game_t *g, char *what, int n);
 unsigned long long game_del_bytes(void);	/* v0.75: bytes the last plan found */
 int  game_delete(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int n);	/* Circle stops it */
 int  game_files(int plat, const game_t *g, char (*out)[256], int max);	/* PS1 / PS3 .iso: its files */
+const char *game_files_why(void);	/* 0.99: after game_files() returned 0: why, as a sentence; "" when it gave files */
 
 /* disc shortcuts: /dev_hdd0/game/PRSM00001/USRDIR/shortcuts.txt */
 int  shortcut_add(int plat, const game_t *g, char *msg, int n);

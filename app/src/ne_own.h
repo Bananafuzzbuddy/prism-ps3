@@ -2,7 +2,9 @@
 /* Prism on non-BC consoles, option A (lr/netemu/NETEMU_OWN_PATCH_A.md, PRISM_OWNPATCH_HANDOVER.md): patch THIS console's
  * own ps2_netemu.self in memory and re-sign it on the console. Prism ships no netemu SELF, only the .nepatch (our own
  * loader/module bytes + patched words, no Sony code) and never any key. The keys are the user's scetool `keys` +
- * `ldr_curves`, read from a USB stick (PRISM_KEYS folder) during the Install only, never written anywhere.
+ * `ldr_curves`, read from a USB stick (PRISM_KEYS folder) for an Install. Since the update after 0.98 (Bananafuzzbuddy 12-24) the
+ * player may let Prism keep a copy of those two files on the console's hard disk for later Updates: ne_keep.h has the
+ * whole rule. Nowhere else are they written, logged or copied.
  *
  * Plain C, no console calls: host/ne_own_test.c runs it on synthetic SELFs. */
 #ifndef PRISM_APP_NE_OWN_H

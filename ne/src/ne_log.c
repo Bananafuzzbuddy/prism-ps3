@@ -8,6 +8,7 @@
 #include "ne_api.h"
 #include "ne_net.h"
 #include "ne_wl.h"
+#include "ne_lat.h"
 
 /* --------------------------------------------------------------- formatter */
 /* %s %c %d %u %x %X %p, flags: 0, width, l / ll. Always NUL-terminates. Returns length. */
@@ -189,11 +190,16 @@ void lr_log(const char *fmt, ...)
 
 void lr_log_flush(void)
 {
-	int fd = ne_ufs_open(LR_LOG_FILE);
+	int fd;
 	s64 size;
 
+	ne_lat_mark(NE_LAT_LOG_BEGIN);	/* ne78lat: nothing unless events are being recorded */
+	fd = ne_ufs_open(LR_LOG_FILE);
 	if (fd < 0)
+	{
+		ne_lat_mark(NE_LAT_LOG_END);
 		return;
+	}
 	size = ne_ufs_size(fd);
 	if (size >= LR_LOG_SZ)
 		ne_ufs_write(fd, 0, logbuf, LR_LOG_SZ);
@@ -203,6 +209,7 @@ void lr_log_flush(void)
 		lr_log("log: %s is %ld bytes, need %d\n", LR_LOG_FILE, (long)size, LR_LOG_SZ);
 	}
 	ne_ufs_close(fd);
+	ne_lat_mark(NE_LAT_LOG_END);
 }
 
 void lr_log_tail(const char *fmt, ...)

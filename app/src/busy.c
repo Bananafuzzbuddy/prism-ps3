@@ -21,6 +21,8 @@
 #include "gfx.h"
 #include "games.h"
 #include "screens.h"
+#include "pad.h"
+#include "cancel_win.h"	/* 0.98 final: cancel_watch_step */
 #include "busy.h"
 
 #define TB_HZ		79800000ULL
@@ -37,6 +39,12 @@ static int s_has_game;
 static char s_head[48], s_title[160], s_what[200];
 static float s_done;
 unsigned busy_frames;			/* frames the ticker drew (the perf log) */
+/* 0.98 final (12-23, the slim, D5): the pad's watch while the main thread waits in a mount. Who reads the pad: the
+ * main thread, except between busy_watch_start and busy_watch_stop, when the ticker does, and only while it holds
+ * the mutex. Both calls take the drawing back first (the main thread then holds the mutex), so the ticker is never
+ * inside a look when the watch is set up or read out, and pad.c is never in two threads at once. */
+static volatile int w_on;
+static unsigned w_was, w_seen, w_looks;
 
 static u64 tbr(void)
 {
@@ -73,6 +81,11 @@ static void ticker(void *arg)
 		usleep(16000);
 		if (!gx_lent || sysMutexTryLock(mx) != 0)
 			continue;
+		if (w_on)
+		{
+			cancel_watch_step(&w_was, &w_seen, pad_buttons());	/* 0.98 final: under the mutex, see w_on */
+			w_looks++;
+		}
 		if (gx_lent && tbr() - s_last > TB_HZ / 40)	/* ~30 frames a second */
 		{
 			progress_draw(s_has_game ? &s_game : NULL, s_head, s_title, s_done, s_what);
@@ -126,6 +139,32 @@ void busy_save(const void *g, const char *head, const char *title, float done, c
 	snprintf(s_title, sizeof s_title, "%s", title ? title : "");
 	snprintf(s_what, sizeof s_what, "%s", what ? what : "");
 	s_done = done;
+}
+
+/* 0.98 final: the main thread, before the loading screen of a mount: from the next lend on the ticker looks at the pad
+ * each time it wakes (about 60 times a second). was = the buttons now (the main thread's own look). 1 = there is a
+ * ticker; 0 = none (not the RSX drawing): nothing is watched and busy_watch_stop gives was back with nothing seen */
+int busy_watch_start(unsigned was)
+{
+	take_back();
+	w_was = was;
+	w_seen = 0;
+	w_looks = 0;
+	w_on = ok;
+	return ok;
+}
+
+/* the main thread, after the mount: the watch ends. Returns every button that went DOWN during it; *was = the buttons
+ * at the ticker's last look (for the Circle window's first look), *looks = how many looks there were */
+unsigned busy_watch_stop(unsigned *was, unsigned *looks)
+{
+	take_back();
+	w_on = 0;
+	if (was)
+		*was = w_was;
+	if (looks)
+		*looks = w_looks;
+	return w_seen;
 }
 
 /* the main thread, after drawing a loading screen: lend the drawing until its next draw */

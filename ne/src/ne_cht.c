@@ -41,7 +41,7 @@
 
 #define EE_WIN		0x200000000ULL		/* the EE address space as netemu's patcher sees it, little-endian */
 #define EE_ADDR(w)	((w) & 0x1FFFFFFu)
-#define CHT_BYTES	32768
+#define CHT_BYTES	NE_CHT_BYTES
 #define CHT_PAIRS	1024
 #define SER_MAX		4096			/* a 4-type's count limit */
 #define SCAN_LO		0x100000u
@@ -110,6 +110,11 @@ static void wr32(u32 a, u32 v)
 
 /* ------------------------------------------------------------------ parsing (thread context) */
 
+char *ne_cht_text(void)
+{
+	return TEXT;
+}
+
 static int hexval(char c)
 {
 	if (c >= '0' && c <= '9')
@@ -122,7 +127,7 @@ static int hexval(char c)
 }
 
 /* "XXXXXXXX YYYYYYYY" (spaces/tabs around, nothing else but a // comment after) -> 1 */
-static int pair(const char *s, u32 *a, u32 *b)
+int ne_cht_pair(const char *s, u32 *a, u32 *b)
 {
 	u32 w[2] = { 0, 0 };
 	int k, i;
@@ -152,7 +157,7 @@ static int pair(const char *s, u32 *a, u32 *b)
 }
 
 /* letters and digits only, upper case: SLUS_212.43 and SLUS-21243 are the same disc */
-static void norm(char *out, int n, const char *s, const char *end)
+void ne_cht_norm(char *out, int n, const char *s, const char *end)
 {
 	int k = 0;
 
@@ -169,7 +174,7 @@ static void norm(char *out, int n, const char *s, const char *end)
 }
 
 /* a header line: the normalised /ID token into id ("" = a header without one) */
-static void header_id(const char *s, const char *end, char *id, int n)
+void ne_cht_header(const char *s, const char *end, char *id, int n)
 {
 	const char *p, *q;
 
@@ -184,7 +189,7 @@ static void header_id(const char *s, const char *end, char *id, int n)
 		p++;
 	for (q = p; q < end && *q != ' ' && *q != '"' && *q != '\t'; q++)
 		;
-	norm(id, n, p, q);
+	ne_cht_norm(id, n, p, q);
 }
 
 static void reject(u32 line, u32 a)
@@ -290,7 +295,7 @@ int ne_cht_load(const char *serial, const char *peeks, int scan)
 	u32 line = 0;
 
 	memset(&ne_cht, 0, sizeof(ne_cht));
-	norm(want, sizeof(want), serial, serial + strlen(serial));
+	ne_cht_norm(want, sizeof(want), serial, serial + strlen(serial));
 	strcpy(ne_cht.serial, want);
 	needle[2] = ne_cht.serial[0] ? serial : 0;
 	ne_cht.scan_done = !scan;
@@ -340,7 +345,7 @@ int ne_cht_load(const char *serial, const char *peeks, int scan)
 		}
 		if (*s == '"')
 		{
-			header_id(s, s + strlen(s), id, sizeof(id));
+			ne_cht_header(s, s + strlen(s), id, sizeof(id));
 			if (id[0])
 			{
 				ne_cht.sections++;
@@ -350,7 +355,7 @@ int ne_cht_load(const char *serial, const char *peeks, int scan)
 			pending_ser = 0;
 			continue;
 		}
-		if (!active || !pair(s, &a, &b))
+		if (!active || !ne_cht_pair(s, &a, &b))
 			continue;
 		if (!add(line, a, b, &pending_ser))
 		{

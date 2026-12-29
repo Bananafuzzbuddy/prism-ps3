@@ -133,7 +133,7 @@ check("games.c: no 0.86 per-card OPL entries are left (opl_add_entries)", "opl_a
 mc = rd(os.path.join(SRC, "main.c"))
 st = body(mc, "static int start(const game_t *g)")
 check("main.c: start() sends an OPL entry to start_opl before any game check",
-      st is not None and re.search(r"\{\s*char why\[200\], msg\[260\];\s*int r;\s*if \(g->kind == KIND_OPL\)\s*return start_opl\(g\);", st) is not None,
+      st is not None and re.search(r"\{((?:\s*(?:const\s+)?(?:char|int|unsigned|u64)\b[^;{}()]*(?:=\s*tb\(\))?;(?:[ \t]*/\*.*?\*/)?)+)\s*if \(g->kind == KIND_OPL\)\s*return start_opl\(g\);", st) is not None,	# 12-23 (a session): declarations only (0.98 final adds the Circle window's), then OPL first
       "not the first thing")
 ml = st.find("opl_map_left()") if st else -1
 check("main.c: start() refuses every PS2 start while a failed OPL start's map is left, before the capture check",

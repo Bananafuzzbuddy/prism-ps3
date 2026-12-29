@@ -11,6 +11,12 @@ OUTPUT_ARCH(powerpc:common64)
 __base = 0x292000;
 __data_base = 0x3177000;
 ENTRY(ne_mod_hdr)
+/* ne75mc: netemu's card code calls these by address (tools/ne_patch.py CARD_CALLS); nothing in the module refers to them */
+EXTERN(ne_mc_load ne_mc_save ne_mc_erase ne_mc_write ne_mc_read)
+EXTERN(ne_vo_choose ne_vo_draw ne_vo_list ne_vo_buf ne_vo_av)	/* ne77vo */
+EXTERN(ne_lat_frame ne_lat_start ne_lat_late ne_lat_queued ne_lat_given ne_lat_pads ne_lat_read ne_lat_tv ne_lat_wake)	/* ne78lat */
+EXTERN(ne_fix_pads ne_fix_given ne_fix_tv)	/* ne79fix */
+EXTERN(ne_tick)	/* ne65cht: ne_patch.py points a netemu call straight at it */
 
 PHDRS {
 	mod	PT_LOAD FLAGS(5);

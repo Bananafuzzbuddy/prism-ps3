@@ -230,3 +230,63 @@ void console_icon(int which, float cx, float cy, float s, int al, float t, int c
 	else
 		gear(cx, cy, s, al, t, chosen);
 }
+
+#ifdef PRISM_HOME_BAR
+/* 0.99 (Bananafuzzbuddy 12-25): HOME's small icons in the top bar. Plain shapes in one pale colour, the chosen one in the glow
+ * colour; s = the icon's width, centred on (cx, cy). Our own drawings: no Sony artwork */
+void bar_icon(int which, float cx, float cy, float s, int al, int chosen)
+{
+	col_t c = chosen ? A(0x7F, 0xE3, 0xFF, 0x80, al) : A(0xB8, 0xC0, 0xE0, 0x80, al), d = A(0x06, 0x0A, 0x1A, 0x80, al);
+	float r = s * 0.5f;
+	int k;
+
+	if (which == BAR_NET)
+	{
+		/* a globe: the circle, a meridian, the equator and two parallels */
+		for (k = 0; k < 3; k++)
+		{
+			float o = k * 0.5f;
+
+			ring(cx, cy, r - o, r - o, c);
+			ring(cx, cy, r * 0.45f - o, r - o * 0.5f, c);
+		}
+		rect(cx - r, cy - 0.75f, cx + r, cy + 0.75f, c);
+		rect(cx - r * 0.86f, cy - r * 0.5f - 0.6f, cx + r * 0.86f, cy - r * 0.5f + 0.6f, c);
+		rect(cx - r * 0.86f, cy + r * 0.5f - 0.6f, cx + r * 0.86f, cy + r * 0.5f + 0.6f, c);
+		rect(cx - 0.75f, cy - r, cx + 0.75f, cy + r, c);
+	}
+	else if (which == BAR_PAD)
+	{
+		/* a controller: the body, two grips, a cross on the left and two buttons on the right */
+		rect(cx - r * 0.62f, cy - r * 0.46f, cx + r * 0.62f, cy + r * 0.20f, c);
+		ellipse(cx - r * 0.62f, cy - r * 0.06f, r * 0.38f, r * 0.42f, c);
+		ellipse(cx + r * 0.62f, cy - r * 0.06f, r * 0.38f, r * 0.42f, c);
+		ellipse(cx - r * 0.68f, cy + r * 0.32f, r * 0.27f, r * 0.42f, c);
+		ellipse(cx + r * 0.68f, cy + r * 0.32f, r * 0.27f, r * 0.42f, c);
+		rect(cx - r * 0.82f, cy - r * 0.16f, cx - r * 0.40f, cy - r * 0.02f, d);
+		rect(cx - r * 0.68f, cy - r * 0.30f, cx - r * 0.54f, cy + r * 0.12f, d);
+		ellipse(cx + r * 0.48f, cy - r * 0.09f, r * 0.10f, r * 0.10f, d);
+		ellipse(cx + r * 0.76f, cy - r * 0.09f, r * 0.10f, r * 0.10f, d);
+	}
+	else if (which == BAR_CARD)
+	{
+		/* a memory card: the body, its label and the grip at the foot */
+		rect(cx - r * 0.60f, cy - r * 0.90f, cx + r * 0.60f, cy + r * 0.90f, c);
+		rect(cx - r * 0.42f, cy - r * 0.70f, cx + r * 0.42f, cy - r * 0.20f, d);
+		rect(cx - r * 0.30f, cy + r * 0.46f, cx + r * 0.30f, cy + r * 0.66f, d);
+	}
+	else
+	{
+		/* a gear: eight teeth, the wheel, the hole */
+		for (k = 0; k < 8; k++)
+		{
+			float a = k / 8.0f, w = 0.040f, r0 = r * 0.60f, r1 = r;
+
+			quad(cx + r0 * fcos(a - w), cy + r0 * fsin(a - w), cx + r0 * fcos(a + w), cy + r0 * fsin(a + w),
+				cx + r1 * fcos(a - w * 0.7f), cy + r1 * fsin(a - w * 0.7f), cx + r1 * fcos(a + w * 0.7f), cy + r1 * fsin(a + w * 0.7f), c, c, c, c);
+		}
+		ellipse(cx, cy, r * 0.72f, r * 0.72f, c);
+		ellipse(cx, cy, r * 0.28f, r * 0.28f, d);
+	}
+}
+#endif

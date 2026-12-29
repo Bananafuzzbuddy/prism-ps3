@@ -21,7 +21,7 @@
  *     0x11b9bc (8 bytes at 0, 1 byte each at 0x4CC, 0x4CD, 0x4E0; ps2_netemu 4.93).
  *   - So the NE module (ne19) copies NE_BOOTPARAM at its init, before netemu's own code runs, into NE_BOOTCOPY, which
  *     Prism makes (0x26F4 zero bytes; the module creates no files), and Prism reads the copy, never the original.
- * With no copy yet (the first start after Install or Update) or a check failing, Prism starts the way it did: it quits
+ * With no copy yet (the first netemu start on that console) or a check failing, Prism starts the way it did: it quits
  * and webMAN presses the disc icon, and the module copies that start's file for the next one.
  *
  * The block holds this console's Wi-Fi key, PPPoE password and pad pairings: nothing here logs or returns a value

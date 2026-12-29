@@ -7,6 +7,7 @@ typedef struct
 {
 	int done;
 	int cobra;		/* Cobra's syscall 8 answered */
+	int hen;		/* 0.98: syscall 8 opcode 0x1337 answered 0x1337 (HEN: PS2 disc images do not run) */
 	unsigned cobra_bcd;	/* 0x0850 = Cobra 8.5 */
 	int model;		/* the console ID's product sub-code (board), -1 = not read */
 	int a01;		/* v0.54: a CECHA / CECHB (PS2 chips, ps2_emu): the A01 helper and its own files */

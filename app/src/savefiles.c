@@ -294,10 +294,18 @@ static int exf_export(card_t *c, int si, int d, char *shown, int shown_n, char *
 	if (vmc_export_psu(c, si, tmp, why, why_n))
 		return -1;
 	if (vmc_psu_name(tmp, nm, &files) != 0 || strcmp(nm, c->saves[si].dir) || (int)files != c->saves[si].nfiles
-		|| sysFsStat(tmp, &st) != 0 || st.st_size == 0 || st.st_size > PSU_MAX)
+		|| sysFsStat(tmp, &st) != 0 || st.st_size == 0)
 	{
 		sysFsUnlink(tmp);
 		snprintf(why, why_n, "the save file made on the hard disk is not the save");
+		return -1;
+	}
+	if (st.st_size > PSU_MAX)
+	{
+		/* a save from a true 32 MB card can be larger: this route holds the file in memory twice, so it keeps
+		 * its limit, and says so (until now: "is not the save") */
+		sysFsUnlink(tmp);
+		snprintf(why, why_n, "a save over 9 MB cannot go to an exFAT-only card: use one the PS3 reads (FAT32)");
 		return -1;
 	}
 	buf = (u8 *)malloc((size_t)st.st_size);

@@ -57,6 +57,162 @@ int main(void)
 	text("network game with USB 2.0 set: no key", (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, "ns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n", 1 }, 1,
 		"mode=iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\ntest=0\nid=SLUS_212.43\nns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n");
 
+	/* 0.99: the picture size, video=1..4, last in the file, for every kind of start; 0 and anything else: no line */
+	text("hdd, video 4 (1080p)", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 1, NULL, 0, 4 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\nvideo=4\n");
+	text("hdd, online off, video 1 (native)", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 1 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nvideo=1\n");
+	text("usb, USB 2.0 on, video 2 (720p)", (ne_launch_t){ 1, "/PS2ISO/MGS3D2.ISO", NE_CARRIER, "SLUS_212.43", 1, NULL, 1, 2 }, 1,
+		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nusbhs=2\nid=SLUS_212.43\n"
+		"smap=1\ndma=1\nwifi=auto\nvideo=2\n");
+	text("network game, video 3 (1080i)", (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, "ns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n", 0, 3 }, 1,
+		"mode=iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\ntest=0\nid=SLUS_212.43\nns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\nvideo=3\n");
+	text("video 0 (auto): no line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+	text("video 5: no line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 5 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+	text("video -1: no line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, -1 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+	{
+		/* the line needs its own 8 bytes: a buffer without them gets nothing, never a cut line */
+		static char longp[300], want[1200], b0[1200];
+		int base;
+
+		memset(longp, 'p', 255);
+		memcpy(longp, "/dev_hdd0/", 10);
+		l = (ne_launch_t){ 0, NULL, longp, "SLUS_212.43", 1 };
+		base = ne_cfg_text(b0, (int)sizeof b0, &l);
+		l.video = 4;
+		r = ne_cfg_text(want, (int)sizeof want, &l);
+		ok("the line adds exactly 8 bytes at the end", base > 0 && r == base + 8 && !strncmp(want, b0, (size_t)base) && !strcmp(want + base, "video=4\n"), want);
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 8, &l);	/* one byte short for the line and the NUL */
+		ok("no room for the line: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+		r = ne_cfg_text(b0, base + 9, &l);
+		ok("room to the byte: written", r == base + 8 && !strcmp(b0, want), b0);
+	}
+
+	/* 0.99: cheats=1, only for exactly 1, before video= and after everything else, for every kind of start */
+	text("hdd, cheats, video 4: cheats before video, video last", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 1, NULL, 0, 4, 1, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\ncheats=1\nvideo=4\n");
+	text("hdd, online off, cheats, no video: cheats is the last line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0, 1, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\ncheats=1\n");
+	text("usb, USB 2.0 on, cheats, video 2", (ne_launch_t){ 1, "/PS2ISO/MGS3D2.ISO", NE_CARRIER, "SLUS_212.43", 0, NULL, 1, 2, 1, 0 }, 1,
+		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nusbhs=2\nid=SLUS_212.43\ncheats=1\nvideo=2\n");
+	text("network game, cheats", (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, "ns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n", 0, 0, 1, 0 }, 1,
+		"mode=iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\ntest=0\nid=SLUS_212.43\nns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\ncheats=1\n");
+	text("cheats 0: no line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0, 0, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+	text("cheats 2: no line (only 1 writes it)", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0, 2, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+	text("cheats -1 (the build failed): no line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 3, -1, 0 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nvideo=3\n");
+	{
+		/* the line needs its own 9 bytes: a buffer without them gets nothing, never a cut line */
+		static char longp[300], want[1200], b0[1200];
+		int base;
+
+		memset(longp, 'p', 255);
+		memcpy(longp, "/dev_hdd0/", 10);
+		l = (ne_launch_t){ 0, NULL, longp, "SLUS_212.43", 1 };
+		base = ne_cfg_text(b0, (int)sizeof b0, &l);
+		l.cheats = 1;
+		r = ne_cfg_text(want, (int)sizeof want, &l);
+		ok("cheats adds exactly 9 bytes at the end", base > 0 && r == base + 9 && !strncmp(want, b0, (size_t)base) && !strcmp(want + base, "cheats=1\n"), want);
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 9, &l);	/* one byte short for the line and the NUL */
+		ok("no room for cheats: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+		r = ne_cfg_text(b0, base + 10, &l);
+		ok("room to the byte for cheats: written", r == base + 9 && !strcmp(b0, want), b0);
+		l.video = 4;
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 9 + 8, &l);	/* room for cheats, one byte short for video */
+		ok("cheats fits, video does not: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+	}
+
+	/* 0.99 test 7: fix=3 (less input delay), only for exactly 3, after cheats= and before video=, for every kind of start */
+	text("hdd, fix 3: the last line", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0, 0, 3 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nfix=3\n");
+	text("hdd, online, cheats, fix 3, video 4: cheats, fix, video", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 1, NULL, 0, 4, 1, 3 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nsmap=1\ndma=1\nwifi=auto\ncheats=1\nfix=3\nvideo=4\n");
+	text("hdd, fix 3, video 2: fix before video, video last", (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 2, 0, 3 }, 1,
+		"mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\nfix=3\nvideo=2\n");
+	text("usb, USB 2.0 on, cheats, fix 3", (ne_launch_t){ 1, "/PS2ISO/MGS3D2.ISO", NE_CARRIER, "SLUS_212.43", 0, NULL, 1, 0, 1, 3 }, 1,
+		"mode=iso\niso=/PS2ISO/MGS3D2.ISO\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\nwait=20000\ntest=0\nusbhs=2\nid=SLUS_212.43\ncheats=1\nfix=3\n");
+	text("network game, fix 3, video 3", (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, "ns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\n", 0, 3, 0, 3 }, 1,
+		"mode=iso\ncarrier=/dev_hdd0/PS2ISO/Prism Launcher.iso\ntest=0\nid=SLUS_212.43\nns=192.168.1.2:38008\nnsfile=/PS2ISO/a.iso\nnsip=192.168.1.9\nfix=3\nvideo=3\n");
+	{
+		static const int no[] = { 0, 1, 2, 4, 5, -1, -3, 30, 33, 0x103 };
+		unsigned i;
+
+		for (i = 0; i < sizeof no / sizeof no[0]; i++)
+		{
+			char what[64];
+
+			snprintf(what, sizeof what, "fix %d: no line (only 3 writes it)", no[i]);
+			text(what, (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 0, 0, no[i] }, 1, "mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\n");
+			snprintf(what, sizeof what, "fix %d with cheats and video 1: the two lines, nothing between", no[i]);
+			text(what, (ne_launch_t){ 0, NULL, "/dev_hdd0/PS2ISO/a.iso", "SLUS_212.43", 0, NULL, 0, 1, 1, no[i] }, 1, "mode=net\ncarrier=/dev_hdd0/PS2ISO/a.iso\nid=SLUS_212.43\ncheats=1\nvideo=1\n");
+		}
+	}
+	{
+		/* the line needs its own 6 bytes: a buffer without them gets nothing, never a cut line */
+		static char longp[300], want[1200], b0[1200];
+		int base;
+
+		memset(longp, 'p', 255);
+		memcpy(longp, "/dev_hdd0/", 10);
+		l = (ne_launch_t){ 0, NULL, longp, "SLUS_212.43", 1 };
+		base = ne_cfg_text(b0, (int)sizeof b0, &l);
+		l.fix = 3;
+		r = ne_cfg_text(want, (int)sizeof want, &l);
+		ok("fix adds exactly 6 bytes at the end", base > 0 && r == base + 6 && !strncmp(want, b0, (size_t)base) && !strcmp(want + base, "fix=3\n"), want);
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 6, &l);	/* one byte short for the line and the NUL */
+		ok("no room for fix: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+		r = ne_cfg_text(b0, base + 7, &l);
+		ok("room to the byte for fix: written", r == base + 6 && !strcmp(b0, want), b0);
+		l.cheats = 1;
+		l.video = 4;
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 9 + 6, &l);	/* room for cheats, one byte short for fix */
+		ok("cheats fits, fix does not: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+		b0[0] = 'x';
+		r = ne_cfg_text(b0, base + 9 + 6 + 8, &l);	/* room for cheats and fix, one byte short for video */
+		ok("cheats and fix fit, video does not: -1 and nothing usable left", r == -1 && b0[0] == 0, b0);
+		r = ne_cfg_text(b0, base + 9 + 6 + 9, &l);
+		ok("all three fit to the byte: cheats, fix, video", r == base + 23 && !strcmp(b0 + base, "cheats=1\nfix=3\nvideo=4\n"), b0);
+	}
+	{
+		/* the module reads 1,023 bytes: a file the fix line would take past that is refused, never cut */
+		static char keys[1200], b1[1300];
+		int base, pad, more;
+
+		snprintf(keys, sizeof keys, "ns=1.2.3.4:38008\nnsfile=/x\nnsip=1.2.3.5\n");
+		l = (ne_launch_t){ 0, NULL, NE_CARRIER, "SLUS_212.43", 0, keys };
+		base = ne_cfg_text(b1, (int)sizeof b1, &l);
+		pad = NE_CFG_MAX - 6 - base;	/* so many more letters in the file's name: a start file of 1,017 bytes */
+		ok("setup: a short network start file", base > 0 && pad > 0 && pad < 1000, b1);
+		for (more = 0; more < 2 && pad > 0 && pad < 1000; more++)
+		{
+			int r0;
+
+			memset(keys, 0, sizeof keys);
+			strcpy(keys, "ns=1.2.3.4:38008\nnsfile=/x");
+			memset(keys + strlen(keys), 'x', (size_t)(pad + more));
+			strcat(keys, "\nnsip=1.2.3.5\n");
+			l.fix = 0;
+			r0 = ne_cfg_text(b1, (int)sizeof b1, &l);
+			l.fix = 3;
+			b1[0] = 'x';
+			r = ne_cfg_text(b1, (int)sizeof b1, &l);
+			if (!more)
+				ok("1,017 bytes and the fix line: 1,023 bytes, written whole", r0 == NE_CFG_MAX - 6 && r == NE_CFG_MAX && (int)strlen(b1) == NE_CFG_MAX && !strcmp(b1 + r - 6, "fix=3\n"), "");
+			else
+				ok("1,018 bytes and the fix line: refused (-1), nothing usable left", r0 == NE_CFG_MAX - 5 && r == -1 && b1[0] == 0, "");
+		}
+	}
+
 	/* the module keeps 255 bytes of a path and DROPS a longer one (ne17 matched every title then): refused here */
 	memset(long255, 'L', sizeof long255);
 	memcpy(long255, "/dev_hdd0/PS2ISO/", 17);

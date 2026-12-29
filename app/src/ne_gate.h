@@ -19,10 +19,17 @@ int ne_route(int family, int installed, int kind, int where, const char **why);
  * installed or updated, ever; a console that already has an NE netemu (this Prism's or an older one) is offered Remove,
  * so a tester can go back to the stock file. ne: ne_install.h NE_* */
 enum { NE_ROW_NONE = 0, NE_ROW_ABSENT = 1, NE_ROW_INSTALL = 2, NE_ROW_UPDATE = 3, NE_ROW_REMOVE = 4 };
-int ne_row(int cobra, int ne, int ship);
+int ne_row(int cobra, int ne, int ship, int hen);	/* 0.98: hen (chk.hen) != 0: NONE, whatever else */
 
 /* 12-16 (Bananafuzzbuddy: "make sure that text is fixed for netemu console play"): what a PS2 game copied to a USB drive can do there,
  * for the copy screen's device line. nonbc: chk.nonbc; installed: chk.ne == NE_INSTALLED. "" = it plays from there */
 const char *usb_ps2_note(int nonbc, int installed);
+
+/* 0.98: on HEN (chk.hen) a PS2 disc image does not start on any model: no "install PS2 netemu" there. hen = 0: as usb_ps2_note */
+const char *usb_ps2_note_hen(int nonbc, int installed, int hen);
+/* the refusal text for a PS2 start on HEN on a non-BC console (route NE or REFUSE); main.c uses it when chk.hen is set */
+const char *ne_hen_why(void);
+/* the row's words in SETTINGS for ne_row's answer; hen: "PS2 netemu: needs a CFW" (never Install, Update or Remove) */
+const char *ne_row_label(int row, int hen);
 
 #endif

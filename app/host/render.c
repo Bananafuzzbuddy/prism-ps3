@@ -443,6 +443,96 @@ static int xmb_shots(void)
 }
 #endif
 
+#ifdef SET_RENDER
+/* 0.98 test 1: the Settings page's two columns and the network games addresses sheet (set_render.sh). A slim (non-BC) console and
+ * a BC one, the top of the list and the bottom; the sheet, its number editor, a long message */
+extern int stub_ng_state;
+static int set_shots(void)
+{
+	static const char *const cn[2] = { "slim", "bc" };
+	char nm[64];
+	int c, k;
+
+	add(P_PS2, "GTASA.ISO", "SLUS_209.46", 4501209088ULL, 0);
+	card_state = 0;
+	card_bad_slot = -1;
+	card_read_mask = 0;
+	for (c = 0; c < 2; c++)
+	{
+		stub_console(c == 0 ? 0 : 1, c == 0 ? SU_NONE : SU_APP, 0);
+		chk.nonbc = c == 0;
+		chk.ne = 1;
+		chk.model = c == 0 ? 9 : 3;
+		chk.wm_req = 1;
+		chk.wm_autoplay = 0;
+		if (c == 0)
+			snprintf(chk.why, sizeof chk.why, "this console (a slim or super slim model) has no PS2 hardware");
+		ui_prepare();
+		ui_home_go(5);
+		ui_pad(PAD_CROSS, 0);
+		snprintf(nm, sizeof nm, "set_%s_top", cn[c]);
+		shot(nm, 100 + c * 1000);
+		ui_pad(PAD_UP, 0);	/* wraps to the last row */
+		snprintf(nm, sizeof nm, "set_%s_bottom", cn[c]);
+		shot(nm, 110 + c * 1000);
+		ui_pad(PAD_DOWN, 0);
+		for (k = 0; k < 8; k++)
+			ui_pad(PAD_DOWN, 0);	/* the Network games row */
+		snprintf(nm, sizeof nm, "set_%s_netg_row", cn[c]);
+		shot(nm, 120 + c * 1000);
+		if (c == 0)
+		{
+			ui_pad(PAD_TRIANGLE, 0);
+			shot("set_slim_sheet", 130);
+			ui_pad(PAD_CROSS, 0);	/* Server */
+			for (k = 0; k < 11; k++)
+				ui_pad(PAD_RIGHT, 0);	/* to the last digit */
+			ui_pad(PAD_UP, 0);
+			shot("set_slim_editor_ip", 140);
+			ui_pad(PAD_CROSS, 0);	/* done */
+			ui_pad(PAD_DOWN, 0);
+			ui_pad(PAD_CROSS, 0);	/* Port */
+			shot("set_slim_editor_port", 150);
+			ui_pad(PAD_CROSS, 0);
+			ui_pad(PAD_DOWN, 0);
+			ui_pad(PAD_CROSS, 0);	/* Streaming address (unset: starts on the console's network) */
+			shot("set_slim_editor_nsip", 160);
+			ui_pad(PAD_CROSS, 0);
+			ui_pad(PAD_DOWN, 0);
+			ui_pad(PAD_CROSS, 0);	/* Save: the PC has no /dev_hdd0, so this shows the refusal text */
+			shot("set_slim_sheet_saved", 170);
+			ui_pad(PAD_DOWN, 0);
+			ui_pad(PAD_CROSS, 0);	/* Test: unsaved changes */
+			shot("set_slim_sheet_test_unsaved", 180);
+			stub_ng_state = 2;
+			ui_pad(PAD_CIRCLE, 0);
+			ui_pad(PAD_TRIANGLE, 0);	/* open again: file as saved, no unsaved changes */
+			for (k = 0; k < 4; k++)
+				ui_pad(PAD_DOWN, 0);
+			ui_pad(PAD_CROSS, 0);	/* Test: the server's long answer */
+			shot("set_slim_sheet_test_long", 190);
+			ui_pad(PAD_CIRCLE, 0);
+		}
+		else
+		{
+			ui_pad(PAD_TRIANGLE, 0);
+			shot("set_bc_netg_triangle", 130 + 1000);
+		}
+		ui_pad(PAD_CIRCLE, 0);
+	}
+	/* a console with webMAN's Auto-Play on (one more row) and an untested firmware: the longest left column */
+	stub_console(0, SU_NONE, 0);
+	chk.nonbc = 1;
+	chk.wm_autoplay = 1;
+	ui_prepare();
+	ui_home_go(5);
+	ui_pad(PAD_CROSS, 0);
+	ui_pad(PAD_UP, 0);
+	shot("set_slim_autoplay_bottom", 300);
+	return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef RENDER_PS3
@@ -477,6 +567,10 @@ int main(int argc, char **argv)
 #ifdef NE_RENDER
 	if (argc > 3 && !strcmp(argv[3], "ne"))
 		return ne_shots();
+#endif
+#ifdef SET_RENDER
+	if (argc > 3 && !strcmp(argv[3], "set"))
+		return set_shots();
 #endif
 #ifdef XMB_RENDER
 	if (argc > 3 && !strcmp(argv[3], "xmb"))
@@ -564,6 +658,40 @@ int main(int argc, char **argv)
 	}
 	shot("mc", 900);
 #ifndef RENDER_PS3
+	if (getenv("PRISM_CARD32_SHOT"))
+	{
+		/* the true 32 MB card on the Memory Card screen (card32_render.sh): PRISM_CARD32_SHOT = the netemu state
+		 * (ne_install.h: 1 installed, 2 an older one, 0 stock) of a console with no PS2 hardware; "1u" = installed,
+		 * but not exactly this package's (stub_v15.c stub_ne_exact); "bc" = a console with PS2 hardware. The cards given: an 8 MB card first, then a 32 MB card. Nothing is written. */
+		const char *w = getenv("PRISM_CARD32_SHOT");
+		extern int stub_ne_exact;
+		int k;
+
+		if (strcmp(w, "bc"))
+		{
+			chk.nonbc = 1;
+			chk.hen = 0;
+			chk.model = 9;
+			chk.ne = atoi(w);
+			stub_ne_exact = !strchr(w, 'u');
+		}
+		shot("c32_card8", 905);			/* the 8 MB card: no line */
+		ui_pad(PAD_START, 0);
+		shot("c32_menu_card8", 906);		/* its menu (with Network settings when the card holds them: the longest) */
+		ui_pad(PAD_CIRCLE, 0);
+		ui_pad(PAD_R1, 0);
+		shot("c32_card32", 911);		/* the 32 MB card: its line under the title (read by now) */
+		ui_pad(PAD_START, 0);
+		shot("c32_menu", 920);			/* New PS2 card (8 MB) / New PS2 card (32 MB) / ... */
+		ui_pad(PAD_DOWN, 0);			/* the menu starts on Cancel, its last row: the first row, */
+		ui_pad(PAD_DOWN, 0);			/* then the second: the 32 MB card where it is offered */
+		shot("c32_menu2", 925);
+		ui_pad(PAD_CROSS, 0);
+		shot("c32_chosen", 930);		/* the keyboard with "Prism 32MB Card 1", or the line saying what to do first */
+		for (k = 0; k < 3; k++)
+			ui_pad(PAD_CIRCLE, 0);
+		return 0;
+	}
 	if (getenv("PRISM_NET_SHOT"))
 	{
 		/* 12-08: the network settings sheets. The FIRST card given must hold BWNETCNF and be a COPY: the last

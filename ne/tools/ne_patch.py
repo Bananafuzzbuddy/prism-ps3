@@ -51,6 +51,11 @@ def ori_r3(v):
     return 0x60630000 | (v & 0xFFFF)
 GAP_START, GAP_END = 0x2903B4, 0x2FF940
 
+
+def bl_word(site, target):
+    return 0x48000001 | ((target - site) & 0x03FFFFFC)
+
+
 # (site, original target, loader entry symbol)
 CALLS = [
     (0x135F70, 0x3960, "ne_tr_open_iso"),
@@ -69,6 +74,18 @@ CALLS += [(s, 0x27E538, "ne_tr_pmlabel") for s in PM_LABEL_SITES]
 # ne58pad (MODULE_SPEC part C): the pad read in netemu's poll 0xBC168, `bl 0xD0BAC` at 0xBC240 (its only call). The loader's entry calls it and
 # fills the 12 pressure halfwords of a no-pressure (0x74) record. It needs no module and no cfg.
 PADREAD = 0xD0BAC
+# ne65cht: calls that go straight to an entry (NE_ENTRY) in the MODULE, not the loader: (site, original target, module symbol).
+MOD_CALLS = [(0x11DED8, 0x170DA0, "ne_tick")]    # SYS's main loop, before netemu's check for changed PS2 code (src/ne_cheat.c)
+# ne77vo (12-25): the picture size for the TV, src/ne_vout.c. All eight and the word 0x262B48 (CARD_WORDS), or none
+MOD_CALLS += [(0x262B30, 0x262664, "ne_vo_choose"), (0x262E24, 0x262664, "ne_vo_choose"),       # output chooser: at the start, for every picture
+              (0x4A308, 0x2859F8, "ne_vo_draw"), (0x262F18, 0x276008, "ne_vo_list"),               # line length of the drawing
+              (0x4A090, 0x285954, "ne_vo_buf"), (0x49510, 0x285954, "ne_vo_buf"),                 # address of the buffer: to draw, to show it again
+              (0x1175FC, 0x11B35C, "ne_vo_av"), (0x117F28, 0x11B35C, "ne_vo_av")]                 # line length in the HDMI and the AV cable message
+# ne78lat (12-25, test build): where the input delay comes from, src/ne_lat.c. Seven calls here, a word in CARD_CALLS
+MOD_CALLS += [(0x497C0, 0x122D18, "ne_fix_frame"),                                                      # the emulated frame starts (ne81fix, then ne_lat_frame)
+              (0x4A00C, 0x261F18, "ne_lat_start"), (0x4A230, 0x261F18, "ne_lat_late"),                 # a picture is started, or after it had to wait
+              (0x49F40, 0x115EE4, "ne_lat_queued"), (0x4A188, 0x2859D4, "ne_fix_given"),               # its drawing is queued; handed to the graphics chip (ne79fix, then ne_lat_given)
+              (0xBAF10, 0xBC168, "ne_lat_pads"), (0x127C14, 0xBC838, "ne_lat_read")]                   # controllers sampled; the game reads one
 CALLS.append((0xBC240, PADREAD, "ne_tr_padread"))
 # ne65bt (MODULE_SPEC part B): netemu's pad bring-up thread calls 0xBB6B8 (the PS3's own pads: start-list loop) at 0xBAAA0, before it sets the "pads ready"
 # byte at 0xBAAB4. The loader's entry registers the pads of /tmp/prism_pads.bin around that call (scrub before it, key + record stores after it).
@@ -87,6 +104,33 @@ USLEEP_SITES = [
     0x7982C, 0x83BBC,
 ]
 CALLS += [(s, USLEEP, "ne_tr_usleep") for s in USLEEP_SITES]
+# ne75mc (12-24): true 32 MB cards, src/ne_card.c (why: its header). These five places call the MODULE's image directly, not the
+# loader: netemu may load the cards before the first open_iso, and that code needs neither .data nor .bss.
+CARD_CALLS = [
+    (0x12A9BC, bl_word(0x12A9BC, 0x1ED5CC), "ne_mc_load"),      # the loader's read of the card file
+    (0x128FC8, bl_word(0x128FC8, 0x1ED458), "ne_mc_save"),      # the saver's write
+    (0x1290C0, bl_word(0x1290C0, 0x118A3C), "ne_mc_erase"),     # erase: memset
+    (0x12A0F4, bl_word(0x12A0F4, 0x137534), "ne_mc_write"),     # write: mark the changed blocks
+    (0x129C24, 0x3924FFFF, "ne_mc_read"),                       # read: addi r9,r4,-1 (done again by the hook)
+    (0x4C99C, 0x57E0077A, "ne_fix_tv"),                         # ne79fix, then ne_lat_tv: TV interrupt, rlwinm r0,r31,0,29,29 (done again by the hook)
+    (0xBAF24, 0x3D290013, "ne_fix_pads"),                       # ne79fix: when it looks at the pads again, addis r9,r9,0x13 (done by the hook)
+]
+# ... and the four stops that know only 8 MB move to the end of a 32 MB card; an erase starts at its block. Never without the calls:
+# the first erase above 8.25 MB would wipe netemu's own record of the card (RUN, lr/netemu_card32_stress).
+CARD_WORDS = [
+    (0x12A094, 0x78840020, 0x54840036),     # clrldi r4,r4,0x20 -> rlwinm r4,r4,0,0,27: the page an erase starts at
+    (0x129038, 0x2B843FFF, 0x2B84FFFF),     # erase: page > 0x3FFF -> > 0xFFFF
+    (0x129068, 0x2B804000, 0x2B84FFF0),     # erase: page + 16 > 0x4000 -> page > 0xFFF0
+    (0x12967C, 0x2B803FFF, 0x2B80FFFF),     # write
+    (0x129BC4, 0x2B8B3FFF, 0x2B8BFFFF),     # read
+    # quit (0x1123B8) asks the saver every 0.2 s whether the cards are saved: 10 times -> 40. A whole 32 MB card takes the card thread
+    # about 3 s, and quitting in the middle would leave half of it on the disk
+    (0x1123CC, 0x3BE0000A, 0x3BE00028),
+    (0x262B48, 0x3CC003D6, 0x3CC001D6),     # ne77vo: the PS menu's memory ends at 0x3000000; the 1080 buffers follow (ne_vo_buf)
+    # ne82fix (12-28): a DS3 on the cable, asked for a report when there is none (0x643A0): li r31,0x31 -> li r31,0. "49 bytes" with nothing copied made the
+    # caller take the old memory in its buffer for a report; 0 is what the Bluetooth reader says. Always on. Tests: ne_tests_ds3.py
+    (0x64400, 0x3BE00031, 0x3BE00000),
+]
 CDVD_JUMP = 0x1377C4      # lis r0,hi ; ori r0,r0,lo ; mtctr r0 ; bctr  (Cobra's long jump to 0x3B40)
 CDVD_COBRA = 0x3B40
 
@@ -341,7 +385,7 @@ def patched_elf(hang_sites=()):
           "new clear end %x: 8-byte steps from %x, inside ra_data_rw" % (CLEAR_END, CLEAR_START))
     gap = bytes(e.d[e.off(GAP_START, GAP_END - GAP_START):e.off(GAP_START, GAP_END - GAP_START) + GAP_END - GAP_START])
     check(gap.count(0) == len(gap), "gap %x..%x is all zero in the input" % (GAP_START, GAP_END))
-    for site, tgt, _ in CALLS:
+    for site, tgt, _ in CALLS + MOD_CALLS:
         check(e.w(site) == bl(site, tgt), "site %x is bl %x (Cobra)" % (site, tgt))
     scan = [a for a in range(USB_CODE[0], USB_CODE[1], 4) if e.w(a) == bl(a, USLEEP)]
     check(scan == USLEEP_SITES, "USLEEP_SITES (%d) == every bl %x in %x..%x of the input (%d)"
@@ -349,6 +393,14 @@ def patched_elf(hang_sites=()):
     check([e.w(CDVD_JUMP + 4 * i) for i in range(4)] == lis_ori(CDVD_COBRA), "site %x is Cobra's long jump to %x" % (CDVD_JUMP, CDVD_COBRA))
     check(e.w(DISC_DL[0]) == DISC_DL[1] and e.w(DISC_DL[0] + 8) == 0x3BE98380,
           "disc deadline at %x is addis r9,r9,0x2f91 / addi r31,r9,-0x7c80 (%08x)" % (DISC_DL[0], e.w(DISC_DL[0])))
+
+    for site, was, _ in CARD_CALLS + CARD_WORDS:
+        check(e.w(site) == was, "card word at %x is %08x" % (site, was))
+    msyms = symtab(os.path.join(OUT, "prism_ne.elf"))
+    card_entry = {}
+    for _, _, nm in CARD_CALLS:
+        card_entry[nm] = struct.unpack(">Q", mod[msyms[nm] - MOD_BASE:msyms[nm] - MOD_BASE + 8])[0]
+        check(MOD_BASE <= card_entry[nm] < MOD_BASE + len(mod) and card_entry[nm] % 4 == 0, "%s: code at %x in the module" % (nm, card_entry[nm]))
 
     e.put(LDR_BASE, ldr)
     e.put(MOD_BASE, mod)                       # ABI 2: the module is part of the flash image
@@ -364,6 +416,15 @@ def patched_elf(hang_sites=()):
         entry[nm] = code
     for site, _, nm in CALLS:
         e.put_w(site, bl(site, entry[nm]))
+    for site, _, nm in CARD_CALLS:
+        e.put_w(site, bl(site, card_entry[nm]))
+    for site, _, now in CARD_WORDS:
+        e.put_w(site, now)
+    msyms = symtab(os.path.join(OUT, "prism_ne.elf")) if MOD_CALLS else {}
+    for site, _, nm in MOD_CALLS:
+        code = struct.unpack(">Q", mod[msyms[nm] - MOD_BASE:msyms[nm] - MOD_BASE + 8])[0]
+        check(MOD_BASE <= code < MOD_BASE + len(mod), "%s: module code at %x" % (nm, code))
+        e.put_w(site, bl(site, code))
     for i, w in enumerate(lis_ori(entry["ne_tr_cdvd_read"])):
         e.put_w(CDVD_JUMP + 4 * i, w)
     for a in hang_sites:
@@ -380,15 +441,17 @@ def patched_elf(hang_sites=()):
     allowed |= set(range(e.off(MOD_BASE), e.off(MOD_BASE) + len(mod)))
     allowed |= set(range(e.off(CLEAR_HI), e.off(CLEAR_HI) + 8))
     allowed |= set(range(e.off(DISC_DL[0]), e.off(DISC_DL[0]) + 4))
-    for site, _, _ in CALLS:
+    for site, _, _ in CALLS + MOD_CALLS:
+        allowed |= set(range(e.off(site), e.off(site) + 4))
+    for site, _, _ in CARD_CALLS + CARD_WORDS:
         allowed |= set(range(e.off(site), e.off(site) + 4))
     allowed |= set(range(e.off(CDVD_JUMP), e.off(CDVD_JUMP) + 8))
     for a in list(hang_sites) + ([SHUTDOWN_CALL[0]] if hang_sites and HANG_QUIT else []):
         allowed |= set(range(e.off(a), e.off(a) + 4))
     diff = [i for i in range(len(d)) if d[i] != e.d[i]]
     check(len(e.d) == len(d), "length unchanged")
-    check(all(i in allowed for i in diff), "%d bytes changed, all inside the loader / module / %d bl / long jump / boot clear / disc deadline%s"
-          % (len(diff), len(CALLS), " / %d hang stubs" % len(hang_sites) if hang_sites else ""))
+    check(all(i in allowed for i in diff), "%d bytes changed, all inside the loader / module / %d bl / %d card words / long jump / boot clear / disc deadline%s"
+          % (len(diff), len(CALLS + MOD_CALLS), len(CARD_CALLS) + len(CARD_WORDS), " / %d hang stubs" % len(hang_sites) if hang_sites else ""))
     return bytes(e.d), entry
 
 

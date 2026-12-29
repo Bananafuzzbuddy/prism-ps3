@@ -32,6 +32,12 @@ typedef struct
 extern ne_cht_stats ne_cht;
 
 int  ne_cht_load(const char *serial, const char *peeks, int scan);	/* thread context, before the game runs */
+/* shared with ne_cheat.c: the file format, and the text buffer (free again once ne_cht_load is back) */
+#define NE_CHT_BYTES	32768
+char *ne_cht_text(void);
+int  ne_cht_pair(const char *s, u32 *a, u32 *b);
+void ne_cht_norm(char *out, int n, const char *s, const char *end);
+void ne_cht_header(const char *s, const char *end, char *id, int n);
 void ne_cht_jit(u64 pc);		/* netemu's translator (SYS, under its JIT lock): no log, no I/O, no wait */
 void ne_cht_report(void);		/* thread context: log what the translator recorded, once each */
 int  ne_cht_live(char *out, int n);	/* the "cht live:" line (any context; reads counters only) */

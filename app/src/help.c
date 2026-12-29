@@ -14,6 +14,12 @@
 #include "xmb_face.h"	/* 12-04: XMB_L1_LINE, XMB_WARN_LINE */
 
 #define TERMS_FILE	"/dev_hdd0/game/PRSM00001/USRDIR/terms_ok.txt"
+/* Bananafuzzbuddy 12-26: with the icon row the pad rows are on the CONTROLLERS page only */
+#ifdef PRISM_HOME_BAR
+#define HELP_PAD_PAGE	"the CONTROLLERS page"
+#else
+#define HELP_PAD_PAGE	"Settings"
+#endif
 
 /* Keep in step with TERMS.md (TERMS_VER there and in help.h). */
 static const char terms_text[] =
@@ -105,6 +111,18 @@ static const topic_t topics[] = {
 	  ".psu files are what uLaunchELF on a PS2 and the PC tools for PCSX2 use, so a save can go to a "
 	  "real PS2, to a PC, or to another PS3 with Prism.\n"
 	  "Before a memory card is changed, Prism keeps a copy of it in /dev_hdd0/tmp/prism_vmc_bak." },
+	/* the true 32 MB card (vmc.h, card32.h): only in a package that carries the netemu patch for it */
+#ifdef PRISM_NE_CARD32
+	{ "Memory cards: the 32 MB PS2 card",
+	  "On consoles that run PS2 games through Prism's PS2 netemu, START on the Memory Card screen offers a new PS2 "
+	  "card in two sizes: 8 MB, as the PS3 makes them, and 32 MB.\n"
+	  "A 32 MB card is one card to the game, four times as large. Give it to a game on the game's page, under "
+	  "Card, slot 1 or Card, slot 2. It works in PS2 games started from Prism while Prism's PS2 netemu is installed. Without it, "
+	  "and on other emulators, a game sees no memory card in it.\n"
+	  "Prism does not put a 32 MB card on the XMB's list. Copy or delete saves on a 32 MB card only in Prism, on "
+	  "the Memory Card screen: saves go between 8 MB and 32 MB cards both ways. Copies made on the PS3's own menu "
+	  "can be broken without a message." },
+#endif
 	/* 0.97 test */
 #ifdef PRISM_NO_CARD32
 	{ "Memory cards: deleting a card",
@@ -137,9 +155,11 @@ static const topic_t topics[] = {
 	  "It needs the same as a PS2 game from the card: the PS2 setup, and one PS2 game started from the XMB first.\n"
 	  "Games started in OPL save to the console's own PS2 memory cards. OPL never writes to the card.\n"
 	  "Quitting OPL or a game goes back to the XMB.\n"
-	  "OPL's GSM (video modes) does not work on a CECHC / CECHE: 480p freezes games. Leave it off.\n"
-	  "Bluetooth pad support (Settings; called Bluetooth DS4 in OPL before 0.97) works in OPL games on CECHA / B / C / E. It is new on a CECHA / CECHB and limited tested. Please report how it goes.\n"
-	  "Bluetooth pads in PS2 games under netemu (CECHG and later, slim, super slim): Settings, Bluetooth pad support, with the "
+	  "OPL's GSM (video modes) does not work on a CECHC / CECHE: 480p freezes games. Leave it off." },
+	/* 0.99: its own topic: with these two paragraphs the OPL page ran over the legend and off the screen (host/help_render.sh) */
+	{ "Bluetooth pads in PS2 games",
+	  "Bluetooth pad support (" HELP_PAD_PAGE "; called Bluetooth DS4 in OPL before 0.97) works in OPL games on CECHA / B / C / E. It is new on a CECHA / CECHB and limited tested. Please report how it goes.\n"
+	  "Bluetooth pads in PS2 games under netemu (CECHG and later, slim, super slim): " HELP_PAD_PAGE ", Bluetooth pad support, with the "
 	  "PS2 netemu installed. A DS4 or DualSense paired with this PS3 then works in PS2 games without a cable, started from Prism, "
 	  "webMAN or the XMB. After pairing a new pad, start Prism once. Limited tested on one PS3 slim." },
 	{ "The picture is wrong, or Prism closes by itself",

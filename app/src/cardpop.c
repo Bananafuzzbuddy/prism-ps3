@@ -22,10 +22,10 @@ int cardpop_top(int sel, int top, int n)
 #define PX0	104.0f
 #define PX1	536.0f
 #define ROW_H	30
-#define NAME_X	122
-#define NAME_W	236
-#define INFO_R	518
-#define INFO_W	150
+#define NAME_X	CARDPOP_NAME_X
+#define NAME_W	CARDPOP_NAME_W
+#define INFO_R	CARDPOP_INFO_R
+#define INFO_W	CARDPOP_INFO_W
 
 void cardpop_draw(const cardpop_row *r, int n, int sel, int top, const char *title, const char *sub, const char *hint)
 {
@@ -45,6 +45,8 @@ void cardpop_draw(const cardpop_row *r, int n, int sel, int top, const char *tit
 	{
 		const cardpop_row *e = &r[top + k];
 		int i = top + k, y = ry + ROW_H * k, on = i == sel;
+		col_t ic = e->grey ? AMBER : e->glow ? GLOW : on ? INK : DIM;
+		unsigned mt = on ? marquee_t(2, (unsigned)i, frame) : 0;	/* one clock for the chosen row's name and info */
 
 		if (on)
 		{
@@ -52,14 +54,19 @@ void cardpop_draw(const cardpop_row *r, int n, int sel, int top, const char *tit
 			frame_rect(PX0 + 10.0f, (float)y - 5.0f, PX1 - 10.0f, (float)y + 23.0f, 1.0f, GLOW);
 		}
 		if (on && text_w(F_BODY, e->name, 0) > NAME_W)
-			marquee(F_BODY, NAME_X, y, NAME_W, 0, e->grey ? DIM : INK, e->name, marquee_t(2, (unsigned)i, frame));
+			marquee(F_BODY, NAME_X, y, NAME_W, 0, e->grey ? DIM : INK, e->name, mt);
 		else
 		{
 			fit(t, sizeof t, F_BODY, e->name, NAME_W);
 			text(F_BODY, NAME_X, y, on && !e->grey ? INK : DIM, t);
 		}
-		fit(t, sizeof t, F_SMALL, e->info, INFO_W);
-		text(F_SMALL, INFO_R - text_w(F_SMALL, t, 0), y + 3, e->grey ? AMBER : e->glow ? GLOW : on ? INK : DIM, t);
+		if (cardpop_info_scrolls(on, text_w(F_SMALL, e->info, 0), INFO_W))
+			marquee(F_SMALL, INFO_R - INFO_W, y + 3, INFO_W, 0, ic, e->info, mt);	/* 0.98 item 23 */
+		else
+		{
+			fit(t, sizeof t, F_SMALL, e->info, INFO_W);
+			text(F_SMALL, INFO_R - text_w(F_SMALL, t, 0), y + 3, ic, t);
+		}
 	}
 	if (more)
 	{

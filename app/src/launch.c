@@ -20,6 +20,10 @@
 #include "check.h"
 #include "ne_gate.h"	/* Prism on non-BC consoles */
 #include "ne_cfg.h"
+#ifdef PRISM_CONFIG_APPLY
+#include "cfg_place.h"	/* 0.99: config apply */
+#include "cfgset.h"
+#endif
 #include "ne_install.h"
 #include "ne_prism.h"
 #include "ne_direct.h"	/* 12-03: netemu started straight from Prism */
@@ -31,6 +35,8 @@
 #include "ps3sd.h"	/* v0.82: PS3 ISOs from a card slot */
 #include "netgames.h"
 #include "usbhs.h"	/* 0.97 test 9: Network games */
+#include "vidset.h"	/* 0.99: the picture size */
+#include "lagfix.h"	/* 0.99 test 7: less input delay */
 #include "nsrc_core.h"
 
 /* v0.54: the A01 helper (CECHA / CECHB) reads its own trigger file (lr.h LR_CFG_FILE, hwemu) */
@@ -227,7 +233,7 @@ static int request_play(const char *path)
 		u64 tb;
 
 		__asm__ volatile ("mftb %0" : "=r"(tb));
-		fprintf(f, "uptime %llu s  autoplay %d  %s\n", (unsigned long long)(tb / 79800000ULL), chk.wm_autoplay, t);
+		fprintf(f, "v%s  uptime %llu s  autoplay %d  %s\n", APP_VERSION, (unsigned long long)(tb / 79800000ULL), chk.wm_autoplay, t);	/* 0.98 final: the build, as prism_ne_direct.log has */
 		fclose(f);
 	}
 	f = fopen(WMREQ, "wb");
@@ -790,6 +796,24 @@ static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 	l.serial = g->id;
 	l.online = ne_online_on();
 	l.usbhs = usb && usbhs_on();	/* 0.97 test 13: USB games only (usbhs.h) */
+#ifdef PRISM_NE_VIDEO
+	l.video = vid_for(g);		/* 0.99: this game's own choice, else the default from SETTINGS; 0 unless the netemu in flash reads it (vidset.h) */
+#endif
+#ifdef PRISM_NE_LAGFIX
+	l.fix = lag_for(g);		/* 0.99 test 7: less input delay unless this game says off; 0 unless the netemu in flash reads it (lagfix.h) */
+#endif
+#ifdef PRISM_PATCH_APPLY
+	{
+		/* 0.99, the patch apply path: this game's cheats as the netemu engine reads them, /dev_hdd0/tmp/prism_cheats.cht,
+		 * made from the player's own patch files. The function always removes the last start's file first; 1 = this
+		 * start's file is there (written whole, read back), 0 = none for this game, < 0 = failed (the file is gone, a
+		 * line in its log). It never stops the start. The engine opens the file ONLY when the start file says cheats=1,
+		 * and that line is written for exactly 1: a file left by a start that failed or was cancelled later is never read */
+		int cht_build_launch_file(const game_t *g);
+
+		l.cheats = cht_build_launch_file(g) == 1;
+	}
+#endif
 	n = ne_cfg_text(cfg, sizeof cfg, &l);
 	if (n < 0)
 	{
@@ -818,6 +842,21 @@ static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
 			return -64;
 		}
 	}
+#ifdef PRISM_CONFIG_APPLY
+	/* 0.99, config apply: this game's config from the player's own installed PS2 config pack, beside the image that is
+	 * mounted next, where Sony's emulator reads it (the slim, 12-25: beside a hard-disk image and beside the carrier).
+	 * Called on every start, also with the setting off: the call takes the last start's file away. A file Prism did
+	 * not place is the player's and stays. One case stops the start (cfg_place.h CP_E_STALE; one line in its log):
+	 * the last start's file could not be removed and stands beside THIS launcher image, so a USB or server game
+	 * would run with an earlier game's config */
+	if (cfg_place_launch_file(g, l.mounted, cfg_apply_on()) == CP_E_STALE)
+	{
+		/* the words name the file and what the player can do; nothing is promised that was not seen to help */
+		sysFsUnlink(NE_CFG_FILE);
+		snprintf(why, why_n, "an earlier game's config could not be removed: delete %s.CONFIG by FTP or with a file manager", l.mounted);
+		return -65;
+	}
+#endif
 	r = mount(l.mounted, why, why_n);
 	if (r)
 	{
@@ -856,6 +895,25 @@ int ne_launch_xmb(spawn_t *sp, char *why, int why_n)
 	sp->ps2 = 0;
 	sp->self[0] = 0;	/* quit to the XMB: webMAN presses the disc */
 	return 0;
+}
+
+/* 0.98 final5: will this start still be Prism's own to make once launch_prepare has returned 0 (the PS2 hand-over, or
+ * a program started as Prism quits), so that a Circle up to then can call it off? Asked BEFORE the mount, for the
+ * mount's screen (main.c start()). The conditions are launch_prepare's own; host/ne_launch_test.c holds the two
+ * together over every route. A PSP or PS3 start, a disc the XMB starts and a PS2 start through the XMB are handed over
+ * inside launch_prepare: 0. (ne_direct_ready() here comes before ne_direct_prepare(): with no file it says no, and the
+ * zeros prepare then writes are a no as well, so this is the answer ne_launch gets after the mount.) */
+int launch_own(int plat, const game_t *g)
+{
+	sysFSStat st;
+
+	if (plat != P_PS2 && plat != P_PS1)
+		return 0;
+	if (plat == P_PS2 && chk.nonbc && ne_route(model_family(chk.model), chk.ne == NE_INSTALLED, g->kind, g->where, NULL) == NE_ROUTE_NE)
+		return ne_direct_ready();
+	if (g->kind == 4)
+		return plat == P_PS2 ? chk.ps2_ok != 0 : sysFsStat(PS1EMU, &st) == 0;
+	return 1;
 }
 
 int launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n)

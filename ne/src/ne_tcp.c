@@ -1,4 +1,4 @@
-/* ne66ns: ARP + IPv4 + one TCP connection for the ps3netsrv client (ne_ns.c). See ne_tcp.h.
+/* ne66ns/ne67ns: ARP + IPv4 + one TCP connection for the ps3netsrv client (ne_ns.c). See ne_tcp.h.
  *
  * Who runs what. The receive path (ne_ns_rx) is called from ne_dev9_poll, which runs in the reader's thread (the pump below) and in
  * netemu's timer 13 (decrementer context); both take the client lock with MSR[EE] = 0, as ne_net_tx does, so a holder is never
@@ -307,12 +307,14 @@ static void ip_rx(ns_t *S, const u8 *smac, const u8 *ip, u32 len)
 	tcp_rx(S, ip + ihl, tot - ihl);
 }
 
-/* The demux. ARP whose target is nsip, and IPv4 whose destination is nsip, are ours (consumed, even when malformed or when
- * no connection exists); everything else, including every frame for the guest's own IP, is left for the adapter untouched. */
+/* The demux (ne67ns). nsip may be the guest's own IP, so only what is certainly ours is consumed: TCP from the server's ip:port to
+ * nsip (also when no connection is live: stale segments of an earlier connection). Everything else, UDP, ICMP, other TCP, and ALL
+ * ARP, is left for the adapter untouched. ARP is still looked at (the lock is taken): a request for nsip is answered, a frame from the
+ * server teaches its MAC, but the frame is passed on so the guest's adapter sees it too. */
 int ne_ns_rx(const u8 *f, u32 n)
 {
 	ns_t *S = NS;
-	u32 o = 14, et;
+	u32 o = 14, et, ihl;
 	u64 m;
 
 	if (n < 14)
@@ -332,12 +334,16 @@ int ne_ns_rx(const u8 *f, u32 n)
 		m = nl(S);
 		arp_rx(S, f + o);
 		nu(S, m);
-		S->eaten++;
-		return 1;
+		return 0;			/* never consumed: the guest may use this IP too */
 	}
 	if (et == 0x0800)
 	{
-		if (n < o + 20 || g32(f + o + 16) != S->our_ip)
+		if (n < o + 20 || (f[o] >> 4) != 4)
+			return 0;
+		ihl = (u32)(f[o] & 15) * 4;
+		if (ihl < 20 || n < o + ihl + 4)
+			return 0;
+		if (f[o + 9] != 6 || g32(f + o + 16) != S->our_ip || g32(f + o + 12) != S->srv_ip || g16(f + o + ihl) != S->srv_port)
 			return 0;
 		m = nl(S);
 		ip_rx(S, f + 6, f + o, n - o);

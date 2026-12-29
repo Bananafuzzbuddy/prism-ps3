@@ -18,6 +18,8 @@
 #include "ps2cap.h"	/* 0.97 test: a card in the last start's slots is not deleted */
 #include "ne_direct.h"
 #include "check.h"
+#include "card32.h"	/* the true 32 MB card (one file): where it may be made */
+#include "ne_prism.h"	/* ne_prism_exact: is the netemu in flash THIS package's (card32.h) */
 
 #define MC_COLS		4
 #define MC_ROWS		2
@@ -420,14 +422,31 @@ static void tabs(void)
 		snprintf(ln, sizeof ln, "32 MB CARD  " DOT "  PART %d OF 4  " DOT "  L2 / R2: OTHER PART  " DOT "  A GAME SEES ONE PART", cards[mc_card].bank);
 		text(F_SMALL, LEFT, 100, GLOW, ln);
 	}
+	else if (n_cards && cards[mc_card].loaded && cards[mc_card].big)
+	{
+		/* the true 32 MB card (vmc.h): one file, one card. Said here because the XMB does not list it */
+		const int st = card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact());
+
+		if (cards[mc_card].busy)
+			text(F_SMALL, LEFT, 100, AMBER, "32 MB CARD  " DOT "  MARKED AS NOT FINISHED: COPY ITS SAVES TO ANOTHER CARD");
+		else if (st != CARD32_OK)
+			text(F_SMALL, LEFT, 100, AMBER, st == CARD32_OLD_NETEMU ? "32 MB CARD  " DOT "  UPDATE PS2 NETEMU IN SETTINGS BEFORE A GAME CAN USE IT"
+				: st == CARD32_NO_NETEMU ? "32 MB CARD  " DOT "  INSTALL PS2 NETEMU IN SETTINGS BEFORE A GAME CAN USE IT"
+				: st == CARD32_UNSURE ? "32 MB CARD  " DOT "  INSTALL THE PRISM .PKG AGAIN BEFORE A GAME CAN USE IT"
+				: "32 MB CARD  " DOT "  GAMES HERE CANNOT USE IT  " DOT "  ITS SAVES CAN BE COPIED OFF");
+		else
+			text(F_SMALL, LEFT, 100, GLOW, "32 MB CARD  " DOT "  CHOOSE IT ON A PS2 GAME'S PAGE: MEMORY CARD");
+	}
 }
 
 /* ---- v0.79: new cards and card names (Bananafuzzbuddy, 11-25: "allow the creation of new cards, and the renaming of
  * cards"). START opens a short menu; a name is typed on a small keyboard. vmcnew.c holds the name rules and
  * makes the files: a new PS2 card is byte for byte the PS3's own empty card (host/vmcnew_test.sh). ---- */
 enum { CM_NEW2, CM_NEW1, CM_RENAME, CM_CANCEL, CM_NET, KB_NETNAME,	/* 12-08: CM_NET, and the keyboard naming a network setting */
-	CM_NEW32, CM_DELETE };	/* 0.97 test: a 32 MB card (vmcbank.h); delete a card */
-static int cm_opt[8], cm_n;
+	CM_NEW32, CM_DELETE,	/* 0.97 test: a 32 MB card (vmcbank.h); delete a card */
+	CM_NEW32ONE };		/* the true 32 MB card: ONE file (vmc.h, card32.h) */
+static int cm_opt[10], cm_n;
+static int cm_two;	/* the menu offers both sizes: "New PS2 card" then reads "New PS2 card (8 MB)" */
 static int net_save(const card_t *c);
 static void net_open(int si);
 static void net_named(void);
@@ -455,6 +474,11 @@ static void cm_open(void)
 {
 	cm_n = 0;
 	cm_opt[cm_n++] = CM_NEW2;
+	/* Bananafuzzbuddy 12-24: "creating a memory card in prism lets you choose between 8mb and 32mb". Offered on every console
+	 * whose PS2 games run through netemu; where the patch is missing or older, choosing it says what to do first */
+	cm_two = card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact()) != CARD32_NO_BUILD && card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact()) != CARD32_NO_MODEL;
+	if (cm_two)
+		cm_opt[cm_n++] = CM_NEW32ONE;
 #ifndef PRISM_NO_CARD32	/* 0.97 release: no 32 MB card (vmcbank.c) */
 	cm_opt[cm_n++] = CM_NEW32;	/* 0.97 test */
 #endif
@@ -495,7 +519,7 @@ static void kb_open(int what)
 		for (k = 1; k < 100; k++)
 		{
 			/* the first "Prism PS2 Card N" that no card has */
-			snprintf(kb_name, sizeof kb_name, "Prism %s Card %d", what == CM_NEW1 ? "PS1" : "PS2", k);
+			snprintf(kb_name, sizeof kb_name, "Prism %s Card %d", what == CM_NEW1 ? "PS1" : what == CM_NEW32ONE ? "32MB" : "PS2", k);
 			for (i = 0; i < n_cards; i++)
 				if (!strcasecmp(cards[i].name, kb_name))
 					break;
@@ -628,6 +652,7 @@ static void kb_commit(void)
 	char why[120], ln[200], nf[80];
 	size_t l = strlen(kb_name);
 	int r, i;
+	const int was32 = n_cards && vmc_listed32(mc_card);	/* the card on screen, before any rename */
 
 	while (l && kb_name[l - 1] == ' ')
 		kb_name[--l] = 0;
@@ -653,6 +678,11 @@ static void kb_commit(void)
 		progress(NULL, "ONE MOMENT", "Making the 32 MB card (four parts of 8 MB)", 0.5f, kb_name);
 		r = vmc_new_bank(VMC_DIR, kb_name, ui_now_s, why, sizeof why);
 	}
+	else if (kb_for == CM_NEW32ONE)
+	{
+		progress(NULL, "ONE MOMENT", "Making the 32 MB memory card", 0.5f, kb_name);
+		r = vmc_new32(VMC_DIR, kb_name, ui_now_s, why, sizeof why);
+	}
 	else
 	{
 		progress(NULL, "ONE MOMENT", "Making the new memory card", 0.5f, kb_name);
@@ -665,7 +695,11 @@ static void kb_commit(void)
 	}
 	/* 12-12: the XMB lists cards from its database; vmcreg adds this one when the XMB is next in front (vmcxmb.c).
 	 * A rename leaves the old name's entry (removing it is not worked out yet). */
-	if (kb_for == CM_RENAME && nf[0])
+	/* A true 32 MB card is NOT put on the XMB's list (new or renamed): the XMB's own card code cannot read above
+	 * 8 MB, so its copy and delete must not get at such a card. vmcreg refuses a file of that size as well. */
+	if (kb_for == CM_NEW32ONE || (kb_for == CM_RENAME && nf[0] && was32))
+		;
+	else if (kb_for == CM_RENAME && nf[0])
 		vmc_xmb_note(nf);
 	else if (kb_for == CM_RENAME || kb_for == CM_NEW32)
 	{
@@ -692,7 +726,9 @@ static void kb_commit(void)
 			&& strlen(cards[i].name) == strlen(kb_name) + VMC_BANK_SUFFIX_LEN))
 			mc_card = i;
 	mc_open();
-	if (kb_for == CM_NEW32)
+	if (kb_for == CM_NEW32ONE)
+		snprintf(ln, sizeof ln, "Made the 32 MB card %s. Give it to a PS2 game on the game's page: Card, slot 1.", kb_name);
+	else if (kb_for == CM_NEW32)
 		snprintf(ln, sizeof ln, "Made the 32 MB card %s: four empty parts of 8 MB. At a PS2 start Prism asks which part the game sees.", kb_name);
 	else if (kb_for == CM_RENAME)
 		snprintf(ln, sizeof ln, "Renamed to %s. A card in an XMB slot needs its slot given again.", kb_name);
@@ -709,13 +745,16 @@ static void card_sheets(void)
 	if (mc_mode == MM_CARD)
 	{
 		static const char *const words[] = { "New PS2 card", "New PS1 card", "Rename this card", "Cancel", "Network settings", "",
-			"New 32 MB PS2 card", "Delete this card" };	/* 0.97 test: the last two */
-		int y0 = 150, h = 52 + 36 * cm_n;
+			"New 32 MB PS2 card", "Delete this card",	/* 0.97 test: these two */
+			"New PS2 card (32 MB)" };
+		/* six rows end just above the screen's foot line; a seventh (the 32 MB card, on a card with network
+		 * settings) would run off the bottom, so a longer menu starts higher */
+		int y0 = cm_n > 6 ? 150 - 36 * (cm_n - 6) : 150, h = 52 + 36 * cm_n;
 
 		sheet(156.0f, (float)y0, 484.0f, (float)(y0 + h));
 		text_centre(F_SMALL, 320, y0 + 14, 1, DIM, "MEMORY CARDS");
 		for (k = 0; k < cm_n; k++)
-			sheet_item(y0 + 48 + 36 * k, cm_pick == k, words[cm_opt[k]]);
+			sheet_item(y0 + 48 + 36 * k, cm_pick == k, cm_two && cm_opt[k] == CM_NEW2 ? "New PS2 card (8 MB)" : words[cm_opt[k]]);
 	}
 	else if (mc_mode == MM_DELCARD)
 	{
@@ -751,7 +790,7 @@ static void card_sheets(void)
 	{
 		sheet(110.0f, 92.0f, 530.0f, 396.0f);
 		text_centre(F_BOLD, 320, 106, 0, INK, kb_for == KB_NETNAME ? "The setting's label" : kb_for == CM_RENAME ? "Rename the card"
-			: kb_for == CM_NEW1 ? "New PS1 card: its name" : kb_for == CM_NEW32 ? "New 32 MB PS2 card: its name" : "New PS2 card: its name");
+			: kb_for == CM_NEW1 ? "New PS1 card: its name" : kb_for == CM_NEW32 || kb_for == CM_NEW32ONE ? "New 32 MB PS2 card: its name" : "New PS2 card: its name");
 		rect(150.0f, 138.0f, 490.0f, 168.0f, RGBA(0x02, 0x04, 0x0C, 0x60));
 		frame_rect(150.0f, 138.0f, 490.0f, 168.0f, 1.0f, LINE);
 		text(F_BODY, 162, 144, INK, kb_name);
@@ -785,6 +824,8 @@ static void card_sheets(void)
 			fit(t, sizeof t, F_SMALL, "For you: games show the setting as Combination1, 2, ...", 400);
 		else if (kb_for == CM_RENAME)
 			fit(t, sizeof t, F_SMALL, "Its saves stay as they are. A card in an XMB slot needs its slot given again.", 400);
+		else if (kb_for == CM_NEW32ONE)
+			fit(t, sizeof t, F_SMALL, "An empty 32 MB card, for games started in Prism.", 400);
 		else
 			fit(t, sizeof t, F_SMALL, "An empty, formatted card, as the XMB makes them.", 400);
 		text_centre(F_SMALL, 320, 372, 0, kb_err[0] ? AMBER : FAINT, t);
@@ -1452,7 +1493,10 @@ void mc_draw(void)
 	tabs();
 	if (cd->ok)
 	{
-		snprintf(ln, sizeof ln, "%d SAVE%s", cd->n, cd->n == 1 ? "" : "S");
+		if (cd->more)
+			snprintf(ln, sizeof ln, "%d OF %d SAVES", cd->n, cd->n + cd->more);	/* never silently fewer; short: the title is beside it */
+		else
+			snprintf(ln, sizeof ln, "%d SAVE%s", cd->n, cd->n == 1 ? "" : "S");
 		snprintf(t, sizeof t, "  " DOT "  %d KB FREE", cd->free_kb);
 		top_right(ln, DIM, t, FAINT);
 	}
@@ -1809,8 +1853,17 @@ int mc_pad(unsigned pressed)
 			mc_mode = MM_BROWSE;
 			if (o == CM_RENAME && cd && !strcasecmp(cd->name, PRISM_PS1_CARD))
 				mc_say("PS1 games started from Prism save to this card by this name: it keeps the name.");
-			else if ((o == CM_NEW2 || o == CM_NEW1 || o == CM_NEW32) && n_cards + (o == CM_NEW32 ? VMC_BANKS : 1) > MC_CARDS)
+			else if ((o == CM_NEW2 || o == CM_NEW1 || o == CM_NEW32 || o == CM_NEW32ONE) && n_cards + (o == CM_NEW32 ? VMC_BANKS : 1) > MC_CARDS)
 				mc_say("Prism lists 256 cards at most: there is no room for another.");	/* 0.97 test: was eight */
+			else if (o == CM_NEW32ONE && card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact()) != CARD32_OK)
+			{
+				/* no card is made that no game here could use */
+				mc_say(card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact()) == CARD32_OLD_NETEMU
+					? "A 32 MB card needs the new PS2 netemu: Settings, PS2 netemu, Update."
+					: card32_state(chk.nonbc, chk.hen, chk.ne, ne_prism_exact()) == CARD32_UNSURE
+					? "Prism cannot tell which PS2 netemu is installed: install the Prism .pkg again."
+					: "A 32 MB card needs Prism's PS2 netemu: Settings, PS2 netemu, Install.");
+			}
 			else if (o == CM_DELETE && cd)
 			{
 				mc_mode = MM_DELCARD;	/* 0.97 test */

@@ -24,6 +24,12 @@
 #include "busy.h"	/* 1.00: the loading screen keeps moving */
 #include "cardpick.h"	/* 0.97 test 4: the game page's card row */
 #include "gamesetio.h"
+#include "home_quit.h"	/* 0.98 item 24 (c) */
+#ifdef PRISM_PATCH_APPLY
+#include "patchpick.h"	/* 0.99: the Patches and cheats row: the player's own files, picked per game */
+#endif
+#include "vidset.h"	/* 0.99: the Picture size row */
+#include "lagfix.h"	/* 0.99 test 7: the Less input delay row */
 
 #define QUERY_MAX	16
 
@@ -35,7 +41,7 @@ static int n_view, sel, sel_of[N_PLAT];
 static float pos;
 static char query[QUERY_MAX + 1];
 static int kx, ky;
-static char note[120];
+static char note[200];	/* 0.99: was 120; a long line is two rows now (note_draw) and the second is fitted */
 static int note_frames;
 static unsigned pan_t0;
 static void played_words(char *out, unsigned n, int p, const game_t *g);	/* v0.67, with Continue below */
@@ -859,6 +865,43 @@ static void sheet(float x0, float y0, float x1, float y1)
 	spectrum_bar(x0, x1, y0, 2.0f, 6, 0x80);
 }
 
+/* 0.99: the message line. One row when it fits, exactly as before. A longer one was drawn off both edges of the
+ * screen (a batch's "N of M copied to <place>. Not copied: <title>: <reason>" measured up to 989 on a screen of 640):
+ * it is now two rows on a panel, cut at a space, the first row one row higher, the second fitted to the width */
+#define NOTE_W	600
+static void note_draw(int y)
+{
+	char a[sizeof note], b[sizeof note + 4];
+	int n = (int)strlen(note), cut = -1, i;
+
+	if (text_w(F_SMALL, note, 0) <= NOTE_W)
+	{
+		text_centre(F_SMALL, 320, y, 0, AMBER, note);
+		return;
+	}
+	for (i = 1; i < n; i++)
+		if (note[i] == ' ')
+		{
+			memcpy(a, note, (size_t)i);
+			a[i] = 0;
+			if (text_w(F_SMALL, a, 0) > NOTE_W)
+				break;
+			cut = i;
+		}
+	if (cut < 0)
+	{
+		fit(b, sizeof b, F_SMALL, note, NOTE_W);	/* one word wider than the screen: cut, as fit() cuts */
+		text_centre(F_SMALL, 320, y, 0, AMBER, b);
+		return;
+	}
+	memcpy(a, note, (size_t)cut);
+	a[cut] = 0;
+	fit(b, sizeof b, F_SMALL, note + cut + 1, NOTE_W);
+	rect(14.0f, (float)y - 18.5f, 626.0f, (float)y + 17.0f, RGBA(0x0D, 0x14, 0x33, 0x80));	/* the top stays clear of the game page's Play button (its frame ends at 356, the page draws at 376) */
+	text_centre(F_SMALL, 320, y - 17, 0, AMBER, a);
+	text_centre(F_SMALL, 320, y, 0, AMBER, b);
+}
+
 static void two_buttons(int y, int pick, const char *no, const char *yes, col_t yes_c)
 {
 	int c;
@@ -934,7 +977,7 @@ static void gm_overlay(const game_t *g)
  * Square on a game opens it (marked games keep the menu above). Cover and the game on the left, with Play; rows in
  * groups on the right. Step 1 holds only what exists: the memory card part, the PSP launcher, and THIS COPY (what the
  * Square menu offered), plus Reset. A row that cannot work here is grey, and the note line says why. */
-enum { PR_CARD, PR_SERVER, PR_PSPL, PR_COPY, PR_RIP, PR_WM, PR_SC, PR_COVER, PR_DELETE, PR_RESET };
+enum { PR_CARD, PR_SERVER, PR_PSPL, PR_COPY, PR_RIP, PR_WM, PR_SC, PR_COVER, PR_DELETE, PR_RESET, PR_PATCHES, PR_VIDEO, PR_CARD2, PR_LAG };
 #define PG_ROWS		12
 #define PG_ROW_H	26
 #define PG_HEAD_H	22
@@ -965,6 +1008,15 @@ static void pg_add(int type, const char *group, const char *label, const char *v
 	pg_n++;
 }
 
+/* 0.99 (Bananafuzzbuddy 12-26, the slim: "i select the memory card and it sounds like i selected it but it doesnt change so i
+ * select it again and then it changes"): a row's list (the cards, the server, the patches) runs its own loop and draws
+ * this page under itself, which built the rows again with the OLD value and cleared pg_dirty while the list was still
+ * open; the choice was saved, the row showed it only after the next press. Whoever closes such a list says so here. */
+void ui_page_stale(void)
+{
+	pg_dirty = 1;
+}
+
 static const char *pspl_name(int l)
 {
 	return l == PSPL_REMASTER ? "Remaster launcher" : l == PSPL_PPSSPP ? "PPSSPP" : l == PSPL_MINIS_ ? "Minis launcher" : "None installed";
@@ -987,7 +1039,13 @@ static void pg_build(const game_t *g)
 			char w[80];
 
 			card_row_text(g, v, sizeof v);
-			pg_add(PR_CARD, "MEMORY CARD", "Memory card", v, gs_game_get(g, "card", w, sizeof w), NULL);
+			pg_add(PR_CARD, "MEMORY CARD", "Card, slot 1", v, gs_game_get(g, "card", w, sizeof w), NULL);
+			{
+				/* 0.99 (card2.h): the PS2's second slot, this game's own choice (the default: as the XMB set it) */
+				const int own = card2_row_text(g, v, sizeof v);
+
+				pg_add(PR_CARD2, "MEMORY CARD", "Card, slot 2", v, own, NULL);
+			}
 		}
 		{
 			/* 0.97 test 9: the Server row (SPEC_dns_preset_row.md): written to the game's card at start */
@@ -996,6 +1054,48 @@ static void pg_build(const game_t *g)
 			pg_add(PR_SERVER, "ONLINE", "Server", v, on, card_have_32() ? NULL :
 				"No PS2 memory card on the hard disk: the server is added to the game's card.");
 		}
+#ifdef PRISM_PATCH_APPLY
+		if (!chk.hen && patches_can(g))	/* 0.99: a game whose start reads the file (patchpick.h); a download, where a package has one, is inside its box */
+		{
+			const int on = patches_pick_text(g, v, sizeof v);
+
+			pg_add(PR_PATCHES, "PLAY", "Patches and cheats", v, on, g->id[0] ? NULL : "This game's serial is not known, so no file can be matched to it.");
+		}
+#endif
+#ifdef PRISM_NE_VIDEO
+		{
+			/* 0.99 (vidset.h): the picture size, this game's own choice or the default from SETTINGS. Shown where the
+			 * package and the console can have it at all and this game's start reads it (not the drive's disc, a
+			 * disc shortcut, OPL, a game on a card); grey with the reason while the netemu in flash is not the one */
+			const int st = vid_state();
+
+			if (st != VID_ST_NO_BUILD && st != VID_ST_NO_MODEL && vid_game_can(g))
+			{
+				const int own = vid_game(g);
+
+				if (own >= 0)
+					snprintf(v, sizeof v, "%s", vid_label(own));
+				else
+					snprintf(v, sizeof v, "Default (%s)", vid_label(vid_default()));
+				pg_add(PR_VIDEO, "PLAY", "Picture size", v, own >= 0, vid_why(st));
+			}
+		}
+#endif
+#ifdef PRISM_NE_LAGFIX
+		{
+			/* 0.99 test 7 (lagfix.h; Bananafuzzbuddy 12-27: on by default, an off switch per game): less input delay. On the
+			 * pages that have the Picture size row (the same starts read the line). While the netemu in flash is not
+			 * the one that reads it the row is grey with the reason and says Off, which is what a start then gets */
+			const int st = lag_state();
+
+			if (st != VID_ST_NO_BUILD && st != VID_ST_NO_MODEL && vid_game_can(g))
+			{
+				const int off = st != VID_ST_OK || lag_game_off(g);
+
+				pg_add(PR_LAG, "PLAY", "Less input delay", lag_label(off), st == VID_ST_OK && off, lag_why(st));
+			}
+		}
+#endif
 	}
 	if (plat == P_PSP && g->kind < 4)
 	{
@@ -1055,10 +1155,28 @@ static const char *pg_hint(void)
 		return pg[gm_pick - 1].why;
 	t = pg[gm_pick - 1].type;
 	return t == PR_CARD ? "X chooses the card part. Triangle: ask at the first start again."
+		: t == PR_CARD2 ? "X chooses the card for the PS2's second slot. Triangle: the XMB's card again."
 		: t == PR_SERVER ? "X chooses. It goes on the game's card as a new network setting at start."
+#ifdef PRISM_PATCH_APPLY
+		: t == PR_PATCHES ? "X chooses a patch or cheat file of yours for this game, and what is on in it."
+#endif
+#ifdef PRISM_NE_VIDEO
+		: t == PR_VIDEO ? "X or Left / Right: another size. Triangle: the CONTROLLERS page's size."
+#endif
+#ifdef PRISM_NE_LAGFIX
+		: t == PR_LAG ? "X or Left / Right: On or Off. Off is for a game that does not run right with it."
+#endif
 		: t == PR_PSPL ? "X or Left / Right: another launcher. Triangle: the one Settings chooses."
 		: t == PR_DELETE ? "X asks twice before anything is deleted."
+#if defined(PRISM_NE_LAGFIX) && defined(PRISM_NE_VIDEO) && defined(PRISM_PATCH_APPLY)
+		: t == PR_RESET ? "Resets its card, server, picture size, delay, launcher and patch choices."
+#elif defined(PRISM_NE_VIDEO) && defined(PRISM_PATCH_APPLY)
+		: t == PR_RESET ? "Its card, server, picture size, launcher and patch choices go back to the defaults."
+#elif defined(PRISM_NE_VIDEO)
+		: t == PR_RESET ? "Its card, server, picture size and launcher choices go back to the defaults."
+#else
 		: t == PR_RESET ? "Its card, server and launcher choices go back to the defaults. Nothing else is touched."
+#endif
 		: t == PR_WM ? "X puts it in or takes it out of webMAN's list."
 		: t == PR_SC ? "X adds it to or takes it out of this list."
 		: t == PR_COVER ? (pg[gm_pick - 1].changed ? "X lets Game covers find its cover again." : "X removes this cover for good.")
@@ -1155,7 +1273,7 @@ static void draw_page(const game_t *g)
 	}
 	scissor_reset();
 	if (note_frames > 0)
-		text_centre(F_SMALL, 320, 376, 0, AMBER, note);
+		note_draw(376);
 	else
 	{
 		fit(ln, sizeof ln, F_SMALL, pg_hint(), 560);
@@ -1173,7 +1291,15 @@ static void draw_page(const game_t *g)
 		text_centre(F_BOLD, 320, 166, 0, INK, "Reset this game's settings?");
 		fit(ln, sizeof ln, F_BODY, g->shown, 370);
 		text_centre(F_BODY, 320, 200, 0, INK, ln);
+#if defined(PRISM_NE_LAGFIX) && defined(PRISM_NE_VIDEO) && defined(PRISM_PATCH_APPLY)
+		text_centre(F_SMALL, 320, 228, 0, DIM, "Card, server, picture size, delay, launcher, patches.");	/* a list under the box's question "Reset this game's settings?" */
+#elif defined(PRISM_NE_VIDEO) && defined(PRISM_PATCH_APPLY)
+		text_centre(F_SMALL, 320, 228, 0, DIM, "Card, server, picture size, launcher, patches are reset.");
+#elif defined(PRISM_NE_VIDEO)
+		text_centre(F_SMALL, 320, 228, 0, DIM, "Card, server, picture size and launcher are reset.");
+#else
 		text_centre(F_SMALL, 320, 228, 0, DIM, "Its card, server and launcher choices go back to the defaults.");
+#endif
 		two_buttons(256, pg_ask - 1, "No", "Reset", pg_ask == 2 ? INK : DIM);
 	}
 }
@@ -1243,8 +1369,43 @@ static int pg_pad(unsigned pressed)
 	t = pg[gm_pick - 1].type;
 	sel_of[plat] = view[sel];
 	pg_dirty = 1;
+#ifdef PRISM_NE_LAGFIX
+	if (t == PR_LAG)
+	{
+		/* 0.99 test 7: X, Left or Right switches it, Triangle is On again (the default). Saved in the game's settings
+		 * file at once; the page's rows are built again (pg_dirty) */
+		const int now = lag_game_off(g);
+		const int nx = (pressed & PAD_TRIANGLE) ? 0 : !now;
+
+		if (nx != now && lag_game_set(g, nx))
+			ui_say("Could not save the choice.");
+		return DO_NOTHING;
+	}
+#endif
+#ifdef PRISM_NE_VIDEO
+	if (t == PR_VIDEO)
+	{
+		/* 0.99: X or Right the next size, Left the one before, Triangle back to the default from SETTINGS. Saved in
+		 * the game's settings file at once; the page's rows are built again (pg_dirty) */
+		const int now = vid_game(g);
+		const int nx = (pressed & PAD_TRIANGLE) ? -1 : (pressed & PAD_LEFT) ? vid_prev_game(now) : vid_next_game(now);
+
+		if (nx == now)
+			return DO_NOTHING;
+		if (vid_game_set(g, nx))
+			ui_say("Could not save the choice.");
+		else if (nx >= VID_720P)
+		{
+			char m[120];
+
+			snprintf(m, sizeof m, VID_NOTE_FMT, vid_label(nx));
+			ui_say(m);
+		}
+		return DO_NOTHING;
+	}
+#endif
 	if (pressed & PAD_TRIANGLE)
-		return t == PR_PSPL ? DO_PSPL_DEF : t == PR_CARD ? DO_CARD_DEF : t == PR_SERVER ? DO_SERVER_DEF : DO_NOTHING;
+		return t == PR_PSPL ? DO_PSPL_DEF : t == PR_CARD ? DO_CARD_DEF : t == PR_CARD2 ? DO_CARD2_DEF : t == PR_SERVER ? DO_SERVER_DEF : DO_NOTHING;
 	if (t == PR_PSPL)
 	{
 		/* step through the installed launchers, either way */
@@ -1268,8 +1429,16 @@ static int pg_pad(unsigned pressed)
 	{
 	case PR_CARD:
 		return DO_CARD_ROW;
+	case PR_CARD2:
+		return DO_CARD2_ROW;
 	case PR_SERVER:
 		return DO_SERVER_ROW;
+#ifdef PRISM_PATCH_APPLY
+	case PR_PATCHES:
+		patches_pick(g);	/* its own popup loop, which draws this page under itself */
+		ui_page_stale();	/* 0.99: the row is built again now that the list is closed */
+		return DO_NOTHING;
+#endif
 	case PR_COPY:
 		gm_mode = GM_BROWSE;	/* the list is looked at again after a copy: back to it */
 		return DO_COPYGAME;
@@ -1421,7 +1590,7 @@ static void draw_games(void)
 	if (ln[0])
 		text_centre(F_SMALL, 320, 325, 1, FAINT, ln);
 	if (note_frames > 0)
-		text_centre(F_SMALL, 320, 376, 0, AMBER, note);
+		note_draw(376);
 	else if (frame < strip_until)
 		letter_strip();	/* 0.97 test 7: only while L1 / R1 is used, and 2 s after */
 	legend_line();
@@ -1526,7 +1695,7 @@ void draw_message(const char *head, const char *l1, const char *l2, const char *
 	text_centre(F_BODY, 320, 206, 0, DIM, l1);
 	text_centre(F_BODY, 320, 232, 0, DIM, l2);
 	if (note_frames > 0)
-		text_centre(F_SMALL, 320, 290, 0, AMBER, note);
+		note_draw(290);
 	legend_line();
 	x = legend_item(LEFT, -1, key, label);
 	legend_item(x, IC_CIRCLE, NULL, "Menu");
@@ -1599,8 +1768,21 @@ void card_shape(float cx, float cy, float w, float h, int al)
 static const int tile_plat[TILES] = { P_PS1, P_PS2, P_PSP, P_PS3, T_MC, T_SET };	/* v0.16: in release order */
 /* 1.00 (Bananafuzzbuddy 11-28, the XMB face: "if so we can just remove those from this screen"): how many of them HOME shows,
  * the first ones; the app keeps all six, the face (lr/vshplug face/face_app.c) sets 4 (no Memory Card, no Settings) */
+#ifdef PRISM_HOME_BAR
+#ifdef FACE_DISC
+#error "PRISM_HOME_BAR is the app's own: never in the face's build"
+#endif
+/* 0.99 (Bananafuzzbuddy 12-25: "the top icon row": a network icon, a controller icon, a memory card icon in place of the big
+ * memory-card picture, a gear in place of the big Settings picture): the four platforms stay tiles; the other two
+ * tiles are icons in the top bar, with two new ones before them. Up from the tiles lights the bar (bar_on), Left /
+ * Right choose, X opens, Down or Circle goes back to the tiles. */
+int ui_home_tiles = 4;
+static int bar_on, bar_sel;
+#else
 int ui_home_tiles = TILES;
+#endif
 static int home_ask, home_yes, home_asked;
+static home_quit_t home_quit;	/* 0.98 item 24 (c): "Quit Prism?" (home_quit.h) */
 #ifdef FACE_DISC
 /* lr/vshplug mod36 (2026-12-01; Bananafuzzbuddy: "make the disc a full slot like the ps1 ps2 psp and ps3, but only have it appear
  * if there is a disk in there"; their choices: the slot FIRST, before PS1; games and movies). The XMB FACE ONLY: the app
@@ -1729,12 +1911,12 @@ static void draw_home(void)
 		/* Prism on non-BC consoles (12-03, Bananafuzzbuddy: the PS2 tile said "Not on this console" with netemu installed): PS2
 		 * games start under netemu here, so the tile counts them once netemu is in, and says what is missing if not */
 		if (n_games[P_PS2] && chk.ne != NE_INSTALLED)
-			strcpy(sub[1], !chk.cobra || chk.ne == NE_UNKNOWN || chk.ne == NE_MISSING ? "Not on this console"
+			strcpy(sub[1], !chk.cobra || chk.hen || chk.ne == NE_UNKNOWN || chk.ne == NE_MISSING ? "Not on this console"
 #ifndef FACE_DISC	/* 0.90: no NE netemu in this package: nothing to install or update here */
 				: !ne_ship_seen ? (chk.ne == NE_OLDER ? "Older netemu" : "Not in this version")
 #endif
 				: chk.ne == NE_OLDER ? "Update netemu" : "Needs netemu");
-		strcpy(sub[5], chk.ne == NE_INSTALLED ? "All set" : "PS2 netemu");
+		strcpy(sub[5], chk.hen ? "This console" : chk.ne == NE_INSTALLED ? "All set" : "PS2 netemu");	/* 0.98: HEN offers no netemu */
 	}
 	else
 	{
@@ -1745,7 +1927,42 @@ static void draw_home(void)
 	strcpy(sub[4], "Your saves");
 
 	top_bar("PRISM");
+#ifdef PRISM_HOME_BAR
+	{
+		static const char *const bn[BAR_N] = { "NETWORK", "CONTROLLERS", "MEMORY CARDS", "SETTINGS" };
+		/* the gear says so when the PS2 side still wants something done (what the Settings tile's line said) */
+		const int due = chk.nonbc ? (!chk.hen && chk.ne != NE_INSTALLED) : (chk.ps2_ok && !ready);
+		char ln[120];
+		int k;
+
+		for (k = 0; k < BAR_N; k++)
+		{
+			const int lit = bar_on && k == bar_sel;
+			const float bx = (float)RIGHT - 18.0f - (float)(BAR_N - 1 - k) * 42.0f, by = 34.0f;
+
+			if (lit)
+			{
+				rect(bx - 19.0f, by - 18.0f, bx + 19.0f, by + 18.0f, RGBA(0x14, 0x1E, 0x4A, 0x78));
+				frame_rect(bx - 19.0f, by - 18.0f, bx + 19.0f, by + 18.0f, 1.0f, GLOW);
+			}
+			bar_icon(k, bx, by, 24.0f, lit ? 0x80 : 0x58, lit);
+			if (k == BAR_GEAR && due)
+				rect(bx + 9.0f, by - 14.0f, bx + 15.0f, by - 8.0f, AMBER);
+		}
+		if (!bar_on)
+			text_centre(F_SMALL, 320, 92, 1, DIM, "WHERE TO?");
+		else
+		{
+			snprintf(ln, sizeof ln, "%s " DOT " %s", bn[bar_sel],
+				bar_sel == BAR_NET ? (chk.nonbc ? settings_net_words() : "PS3 models without PS2 hardware only")
+				: bar_sel == BAR_PAD ? "USB speed, Bluetooth pads, picture size"
+				: bar_sel == BAR_CARD ? sub[4] : sub[5]);
+			text_centre(F_SMALL, 320, 92, 0, INK, ln);
+		}
+	}
+#else
 	text_centre(F_SMALL, 320, 92, 1, DIM, "WHERE TO?");	/* 0.97 test 7 */
+#endif
 #ifdef FACE_DISC
 	if (DISC_IN)
 	{
@@ -1778,7 +1995,11 @@ static void draw_home(void)
 		int dk = DISC_IN ? 1 : 0, chosen = i == home_sel && !disc_lit, al = chosen ? 0x80 : 0x50;
 		float cx = 320.0f + (i + dk - (ui_home_tiles + dk - 1) / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
 #else
+#ifdef PRISM_HOME_BAR
+		int chosen = i == home_sel && !bar_on, al = chosen ? 0x80 : 0x50;	/* no tile is lit while the bar is */
+#else
 		int chosen = i == home_sel, al = chosen ? 0x80 : 0x50;
+#endif
 		float cx = 320.0f + (i - (ui_home_tiles - 1) / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
 #endif
 		float cy = 208.0f + lift, hw = 54.0f;
@@ -1798,7 +2019,11 @@ static void draw_home(void)
 			int k;
 			float w = (float)text_w(F_BOLD, name[i], 0), wmax = 0.0f, s;
 
+#ifdef PRISM_HOME_BAR
+			for (k = 0; k < ui_home_tiles; k++)	/* the four tiles shown: "MEMORY CARD" no longer makes them all smaller */
+#else
 			for (k = 0; k < TILES; k++)
+#endif
 				if ((float)text_w(F_BOLD, name[k], 0) > wmax)
 					wmax = (float)text_w(F_BOLD, name[k], 0);
 			s = wmax > 102.0f ? 102.0f / wmax : 1.0f;
@@ -1807,7 +2032,7 @@ static void draw_home(void)
 		text_centre(F_SMALL, (int)cx, (int)cy + 64, 0, chosen ? DIM : FAINT, sub[i]);
 	}
 	if (note_frames > 0)
-		text_centre(F_SMALL, 320, 352, 0, AMBER, note);
+		note_draw(352);
 	else if (cont_p >= 0)
 	{
 		/* v0.67: what Triangle starts again */
@@ -1826,9 +2051,21 @@ static void draw_home(void)
 		text(F_SMALL, x, 352, DIM, ln);
 	}
 	legend_line();
+#ifdef PRISM_HOME_BAR
+	if (bar_on)
 	{
 		int x = legend_item(LEFT, IC_CROSS, NULL, "Open");
 
+		legend_item(x, IC_CIRCLE, NULL, "Back to the games");
+	}
+	else
+#endif
+	{
+		int x = legend_item(LEFT, IC_CROSS, NULL, "Open");
+
+#ifdef PRISM_HOME_BAR
+		x = legend_item(x, -1, "UP", "More");
+#endif
 		if (cont_p >= 0)
 			x = legend_item(x, IC_TRIANGLE, NULL, "Continue");	/* opens the last five played */
 		x = legend_item(x, IC_CIRCLE, NULL, "Quit");
@@ -1844,6 +2081,14 @@ static void draw_home(void)
 		text_centre(F_SMALL, 320, 206, 0, DIM, "and copies its PS2 helper and launcher image to the hard disk.");
 		text_centre(F_SMALL, 320, 228, 0, GLOW, "Your own lines stay as they are. Nothing goes to flash.");
 		two_buttons(266, home_yes, "Not now", "Set up", home_yes ? INK : DIM);
+	}
+	if (home_quit.open)
+	{
+		/* 0.98 item 24 (c) */
+		sheet(150.0f, 150.0f, 490.0f, 282.0f);
+		text_centre(F_BOLD, 320, 168, 0, INK, "Quit Prism?");
+		text_centre(F_SMALL, 320, 202, 0, DIM, "X chooses.  Circle: back to Prism.");
+		two_buttons(236, home_quit.quit, "Stay", "Quit", INK);
 	}
 	if (cont_open && cont_n)
 	{
@@ -1993,11 +2238,12 @@ static void describe(game_t *g)
 	}
 	if (title)
 	{
-		for (i = 0; title[i] && i < sizeof g->shown - 1 && i < 100; i++)
-			g->shown[i] = (title[i] >= 32 && title[i] < 127) ? title[i] : '?';
-		g->shown[i] = 0;
+		/* 0.99: a title from the art or the title list is read as the file name below is: the registered, copyright
+		 * and trademark signs are left out and another sign of several bytes is ONE '?' (every byte of it was one
+		 * before: "Borderlands???" on the copy screens, 12-25) */
+		s = (const unsigned char *)title;
+		end = strlen(title) < 100 ? (unsigned)strlen(title) : 100;
 	}
-	else
 	{
 		for (i = 0; i < end && n < sizeof g->shown - 2; i++)
 		{
@@ -2212,11 +2458,15 @@ unsigned ui_nav_sig(void)
 	unsigned h = (unsigned)screen * 31u + (unsigned)plat;
 
 	h = h * 131u + (unsigned)home_sel;
+#ifdef PRISM_HOME_BAR
+	h = h * 131u + (unsigned)(bar_on * 8 + bar_sel);
+#endif
 	h = h * 131u + (unsigned)sel;
 	h = h * 131u + (unsigned)(gm_mode * 16 + gm_pick);
 	h = h * 131u + (unsigned)pg_ask;	/* 0.97 test 4 */
 	h = h * 131u + (unsigned)(kx * 16 + ky);
 	h = h * 131u + (unsigned)(home_ask * 2 + home_yes) + (unsigned)(cont_open * 64 + cont_sel * 8);
+	h = h * 131u + (unsigned)(home_quit.open * 2 + home_quit.quit);	/* 0.98 item 24 (c) */
 	h = h * 131u + (unsigned)n_mark + (unsigned)strlen(query) * 7u;
 	h = h * 131u + mc_nav_sig();
 	h = h * 131u + settings_nav_sig();
@@ -2296,13 +2546,35 @@ void ui_home_go(int tile)	/* the PC renderer's way to a tile: 0 PS1 1 PS2 2 PSP 
 {
 	screen = SCR_HOME;
 	home_sel = tile >= 0 && tile < ui_home_tiles ? tile : 0;
+#ifdef PRISM_HOME_BAR
+	bar_on = tile == 4 || tile == 5;	/* the two tiles that are icons now */
+	if (bar_on)
+		bar_sel = tile == 4 ? BAR_CARD : BAR_GEAR;
+#endif
 }
+
+#if defined(PRISM_HOME_BAR) && defined(SET_RENDER)
+int ui_test_bar(void)	/* the PC test's eye (host/ui_shots.inc): the icon lit in the top bar, -1 none */
+{
+	return bar_on ? bar_sel : -1;
+}
+#endif
+
+#ifdef PRISM_HOME_BAR
+void ui_home_bar_go(int k)
+{
+	screen = SCR_HOME;
+	bar_on = k >= 0 && k < BAR_N;
+	if (bar_on)
+		bar_sel = k;
+}
+#endif
 
 /* 1.00 (the XMB face's bar, lr/vshplug face/face_bar.c): HOME with nothing over it (no LAST PLAYED list, no question),
  * where Up does nothing in the app. Read only. */
 int ui_home_quiet(void)
 {
-	return screen == SCR_HOME && !cont_open && !home_ask;
+	return screen == SCR_HOME && !cont_open && !home_ask && !home_quit.open;
 }
 
 void ui_open_settings(void)
@@ -2327,6 +2599,11 @@ static void ask_back(void)
 int ui_pad(unsigned pressed, unsigned held)
 {
 	(void)held;
+	if (screen != SCR_HOME)
+		home_quit.open = 0;	/* 0.98 item 24 (c): the question never follows to another screen */
+	if (screen == SCR_HOME && home_quit.open)
+		return home_quit_pad(&home_quit, (pressed & PAD_CIRCLE) != 0, (pressed & PAD_CROSS) != 0, (pressed & (PAD_LEFT | PAD_RIGHT)) != 0)
+			? DO_QUIT : DO_NOTHING;
 	if (screen == SCR_HOME && home_ask)
 	{
 		if (pressed & (PAD_LEFT | PAD_RIGHT))
@@ -2402,6 +2679,39 @@ int ui_pad(unsigned pressed, unsigned held)
 		if (disc_lit && DISC_IN && (pressed & PAD_CROSS))
 			return DO_DISC;
 #endif
+#ifdef PRISM_HOME_BAR
+		if (bar_on)
+		{
+			/* the top bar's icons: only these buttons do something here */
+			if (pressed & PAD_LEFT)
+				bar_sel = bar_sel ? bar_sel - 1 : BAR_N - 1;
+			if (pressed & PAD_RIGHT)
+				bar_sel = bar_sel < BAR_N - 1 ? bar_sel + 1 : 0;
+			if (pressed & (PAD_DOWN | PAD_CIRCLE))
+				bar_on = 0;
+			else if (pressed & PAD_CROSS)
+			{
+				if (bar_sel == BAR_CARD)
+				{
+					screen = SCR_MC;
+					mc_open();
+				}
+				else if (bar_sel == BAR_GEAR)
+					ui_open_settings();
+				else
+				{
+					screen = SCR_SETTINGS;
+					settings_open_group(bar_sel == BAR_NET ? SET_GROUP_NET : SET_GROUP_PAD);
+				}
+			}
+			return DO_NOTHING;
+		}
+		if (pressed & PAD_UP)
+		{
+			bar_on = 1;
+			return DO_NOTHING;
+		}
+#endif
 		if (pressed & PAD_LEFT)
 			home_sel = home_sel ? home_sel - 1 : ui_home_tiles - 1;
 		if (pressed & PAD_RIGHT)
@@ -2411,7 +2721,10 @@ int ui_pad(unsigned pressed, unsigned held)
 		if (pressed & PAD_SQUARE)
 			return DO_RIP;
 		if (pressed & PAD_CIRCLE)
-			return DO_QUIT;
+		{
+			home_quit_ask(&home_quit);	/* 0.98 item 24 (c): asked first; Circle alone never quits (home_quit.h) */
+			return DO_NOTHING;
+		}
 		if ((pressed & PAD_TRIANGLE) && cont_n)
 		{
 			/* v0.67: Continue. v0.72: a list of the last five; Triangle again (or Cross) starts the latest */

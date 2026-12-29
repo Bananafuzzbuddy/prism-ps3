@@ -45,7 +45,7 @@ extern u8 ne_shared[NS_SCRATCH_SZ];
 
 extern int ne_ns_active;		/* 1 once the client runs: ne_dev9_poll hands it the frames that are its own */
 
-int  ne_ns_rx(const u8 *f, u32 n);	/* RX demux: 1 = the frame is ours (ARP / IPv4 for nsip), 0 = leave it to the adapter */
+int  ne_ns_rx(const u8 *f, u32 n);	/* RX demux: 1 = the frame is ours (TCP from the server to nsip; ARP is never consumed), 0 = leave it to the adapter */
 int  ne_tcp_connect(ns_t *S);		/* ARP the server, then SYN; 0 = established */
 int  ne_tcp_exchange(ns_t *S, const u8 *req, u32 rl, u8 *dst, u32 want);	/* send req, receive exactly want bytes into dst */
 void ne_tcp_abandon(ns_t *S);		/* RST (if up) and forget the connection */

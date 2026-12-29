@@ -13,5 +13,9 @@ void https_time(u64 unix_s);		/* the time certificates are judged at */
  * The body goes to buf (cap bytes at most). Returns the HTTP status, or < 0 (see net.c) */
 int  https_req(const char *host, const char *path, int head, u8 *buf, u32 cap, u32 *len);
 void https_end(void);
+/* 0.99: every read and write fails once this many seconds have passed from now (net_time too), and https_req then
+ * returns -7 (E_SLOW); 0 = no limit. The name lookup and the connect are not covered: they come on top.
+ * For an exchange with a site the player typed; set it back to 0 afterwards */
+void https_limit(int seconds);
 const char *https_err(int r);		/* words for a negative https_req result */
 #endif

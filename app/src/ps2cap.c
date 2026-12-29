@@ -15,6 +15,7 @@
 #include <lv2/sysfs.h>
 #include "bt_key.h"	/* 12-13: BT_CTL_* */
 #include "ps2cap.h"
+#include "card2.h"	/* 0.99: slot 2's card */
 #include "sha256.h"
 #include "version.h"
 
@@ -239,21 +240,51 @@ const char *ps2cap_card_get(void)
 	return card1;
 }
 
+/* 0.99 (card2.h): slot 2 of the next start. Set by cardpick.c just before a PS2 start; never kept across starts */
+static char card2[0x80];
+static int card2_do;	/* C2_XMB (as the XMB set it, as before), C2_EMPTY, C2_FILE */
+
+void ps2cap_card2_set(int mode, const char *file)
+{
+	card2_do = mode == C2_FILE && (!file || !file[0]) ? C2_XMB : mode;
+	snprintf(card2, sizeof card2, "%s", card2_do == C2_FILE ? file : "");
+}
+
 
 int ps2cap_card_apply(u8 *blk, const char *who, void (*say)(const char *fmt, ...))
 {
 	int r;
 
 	if (!card1[0])
-		return 0;
-	if (!vmc_has(card1))
+		r = 0;
+	else if (!vmc_has(card1))
 	{
 		say("%s: the chosen card %s is not there: slot 1 left as the XMB set it", who, card1);
-		return -1;
+		r = -1;
 	}
-	r = ps2cap_card_put(blk, card1);
-	say("%s: slot 1 = %s (the card chosen in Prism)%s%s", who, card1, r == 1 ? "; slot 2 held the same card and is now empty" : "",
-		r < 0 ? ": REFUSED, slot 1 left as the XMB set it" : "");
+	else
+	{
+		r = ps2cap_card_put(blk, card1);
+		say("%s: slot 1 = %s (the card chosen in Prism)%s%s", who, card1, r == 1 ? "; slot 2 held the same card and is now empty" : "",
+			r < 0 ? ": REFUSED, slot 1 left as the XMB set it" : "");
+	}
+	/* 0.99 (card2.h): slot 2, after slot 1 whatever became of it: the put must see what slot 1 holds now */
+	if (card2_do == C2_EMPTY)
+	{
+		ps2cap_card2_put(blk, NULL);
+		say("%s: slot 2 = no card (set by Prism)", who);
+	}
+	else if (card2_do == C2_FILE && !vmc_has(card2))
+		say("%s: the card chosen for slot 2, %s, is not there: slot 2 left as the XMB set it", who, card2);
+	else if (card2_do == C2_FILE)
+	{
+		const int r2 = ps2cap_card2_put(blk, card2);
+
+		if (r2 == 1)
+			say("%s: slot 2: %s is slot 1's card too: slot 2 left EMPTY", who, card2);
+		else
+			say("%s: slot 2 = %s (the card chosen in Prism)%s", who, card2, r2 < 0 ? ": REFUSED, slot 2 left as the XMB set it" : "");
+	}
 	return r;
 }
 

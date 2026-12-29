@@ -11,6 +11,7 @@
 #include "ne_pins.h"
 #include "webman.h"
 #include "ne_own.h"
+#include "ne_keep.h"
 #include "sha256.h"
 
 static const char *const ne_older[] = { NE_PIN_NE16, NE_PIN_NE17, NE_PIN_NE18, NULL };	/* bench builds, and ne18 (test pkgs only) */
@@ -130,7 +131,10 @@ static void p_log(const char *line)
 
 static const ne_ops_t ops = { &ne_pins, p_read, p_write, p_rename, p_unlink, p_exists, p_mkdir, p_blind, p_log };
 
-int ne_prism_remove(char *msg, int n);	/* below; 0.94 Update calls it */
+static int remove_core(char *msg, int n);	/* below; 0.94 Update calls it (the kept keys stay: ne_keep.h) */
+
+/* the next update (Bananafuzzbuddy 12-24): the Install box's "keep the keys on this console" (settings.c), for ONE Install */
+static int keep_want = 1;
 
 static int own_mode(void)
 {
@@ -178,13 +182,47 @@ static int own_stale(void)
 	return stale;
 }
 
+/* 0.99, for ne_prism_exact: 1 = Prism's record is good (it gave the pins ne_state just judged the flash file by), the
+ * package's patch file reads and is good, and the record names that patch's target. Everything else: 0. Reads only. */
+static int own_exact(void)
+{
+	unsigned char *t = NULL, *patch = NULL;
+	unsigned long long n = 0, pn = 0;
+	char have[41], want[41], a[65], b[65];
+	int ex = 0;
+
+	if (!own_mode() || !p_exists(NE_OWN_RECORD))
+		return 0;
+	if (!p_read(NE_OWN_RECORD, &t, &n) && !p_read(NE_SRC_PATCH, &patch, &pn)
+	    && !ne_own_record_parse((const char *)t, (size_t)n, a, b)	/* else pins_refresh took the BUILD's pins */
+	    && !strcmp(b, own_current)					/* the record pins_refresh judged the flash file by */
+	    && !ne_own_patch_target_hex(patch, (size_t)pn, want)
+	    && !ne_own_record_target((const char *)t, (size_t)n, have))
+		ex = !strcmp(have, want);
+	free(t);
+	free(patch);
+	return ex;
+}
+
+static int exact_now;	/* set by every ne_prism_state() */
+
+int ne_prism_exact(void)
+{
+	return exact_now;
+}
+
 
 int ne_prism_state(void)
 {
 	int k;
 
+	exact_now = 0;	/* never an answer left over from an earlier look */
 	pins_refresh();
 	k = ne_state(&ops);
+	/* 0.99: judged HERE, on ne_state's own answer: the bench pin below and a build's pin never make it exact */
+	/* Installed must have been judged on the RECORD's pins: when pins_refresh could not read the record (one failed
+	 * read), k is about the build's pins and says nothing about the record own_exact reads a moment later */
+	exact_now = k == NE_INSTALLED && ne_pins.current == own_current && own_exact();
 	if (k == NE_INSTALLED && own_stale())
 		k = NE_OLDER;	/* 0.94: "Update netemu"; PS2 starts wait for it (ne_route) */
 	/* own-patch build, nothing installed yet: any netemu file is a candidate; the Install decides by its ELF */
@@ -211,40 +249,60 @@ static void hexsum(const unsigned char *d, unsigned long long n, char h[65])
 	sha256_hex(b, h);
 }
 
-/* the user's scetool keys + ldr_curves from PRISM_KEYS on the first USB drive that has both. 0 = read. */
-static int keys_read(unsigned char **k, unsigned long long *kn, unsigned char **c, unsigned long long *cn)
+/* 1 = an error of ne_own_prepare that says "these keys are not right" */
+static int keys_fault(int r)
 {
-	char a[64], b[64];
-	int i;
+	return r == NEO_KEYS || r == NEO_DECRYPT;
+}
 
-	*k = *c = NULL;
-	for (i = 0; i < 8; i++)
+#define MSG_STICK	"Put the USB stick with PRISM_KEYS (scetool's keys + ldr_curves) in a port. Nothing changed"
+#define MSG_KEPT_BAD	"The keys kept on this console could not be used: put the PRISM_KEYS stick in a port. Nothing changed"
+
+/* Update only, BEFORE the older netemu comes out: the keys and the patch must make the new file from Prism's copy of the
+ * original (the file the Remove puts back). Until the next update an Update with wrong keys removed the older netemu,
+ * then failed and said "Nothing changed". 0 = they do; msg holds why not. No copy: 0, the Remove says so itself. */
+static int own_dry(const ne_keys_t *K, char *msg, int n)
+{
+	unsigned char *stock = NULL, *patch = NULL, *cand = NULL;
+	unsigned long long sn = 0, pn = 0;
+	size_t on = 0;
+	char sh[65], line[400];
+	int r;
+
+	if (p_read(NE_BACKUP, &stock, &sn))
+		return 0;
+	hexsum(stock, sn, sh);
+	if (strcmp(sh, own_stock) || p_read(NE_SRC_PATCH, &patch, &pn))
 	{
-		snprintf(a, sizeof a, "/dev_usb%03d/PRISM_KEYS/keys", i);
-		snprintf(b, sizeof b, "/dev_usb%03d/PRISM_KEYS/ldr_curves", i);
-		if (!p_exists(a) || !p_exists(b))
-			continue;
-		if (!p_read(a, k, kn) && !p_read(b, c, cn))
-			return 0;
-		if (*k)
-			memset(*k, 0, (size_t)*kn);
-		free(*k);
-		free(*c);
-		*k = *c = NULL;
-		return -1;
+		free(stock);
+		free(patch);
+		return 0;	/* not the recorded original, or no patch: the steps after this one refuse with their own words */
 	}
-	return -1;
+	r = ne_own_prepare(stock, (size_t)sn, (const char *)K->k, (size_t)K->kn, K->c, (size_t)K->cn, patch, (size_t)pn,
+			   &cand, &on, msg, n);
+	free(stock);
+	free(patch);
+	free(cand);
+	snprintf(line, sizeof line, "own patch: Update: check before the older netemu comes out: prepare %d: %s", r, msg);
+	p_log(line);
+	if (r && K->from == NE_KEYS_KEPT && keys_fault(r))
+		snprintf(msg, n, MSG_KEPT_BAD);
+	return r ? -21 : 0;
 }
 
 /* option A: make this console's own patched netemu in memory, record it, then the verified swap (ne_install) */
 static int own_install(char *msg, int n)
 {
-	unsigned char *stock = NULL, *keys = NULL, *curves = NULL, *patch = NULL, *cand = NULL;
-	unsigned long long sn = 0, kn = 0, cn = 0, pn = 0;
+	unsigned char *stock = NULL, *patch = NULL, *cand = NULL;
+	unsigned long long sn = 0, pn = 0;
+	ne_keys_t K;
 	size_t on = 0;
 	char sh[65], ch[65], tg[41], rec[256], line[400];
-	int r;
+	const int keep = keep_want;
+	int r, kr;
 
+	keep_want = 1;	/* one Install long */
+	memset(&K, 0, sizeof K);
 	if (p_exists(NE_OWN_RECORD) && ne_state(&ops) == NE_INSTALLED)
 	{
 		if (!own_stale())
@@ -260,54 +318,62 @@ static int own_install(char *msg, int n)
 			snprintf(msg, n, "Prism's netemu patch file is missing: reinstall the Prism .pkg. Nothing changed");
 			return -1;
 		}
-		if (keys_read(&keys, &kn, &curves, &cn))
+		if (ne_keys_get(&ops, &K) == NE_KEYS_NONE)
 		{
-			snprintf(msg, n, "Put the USB stick with PRISM_KEYS (scetool's keys + ldr_curves) in a port. Nothing changed");
+			snprintf(msg, n, MSG_STICK);
 			return -20;
 		}
-		memset(keys, 0, (size_t)kn);
-		memset(curves, 0, (size_t)cn);
-		free(keys);
-		free(curves);
-		keys = curves = NULL;
-		p_log("own patch: Update: the older Prism netemu comes out first");
-		r = ne_prism_remove(msg, n);
-		if (r < 0)
+		r = own_dry(&K, msg, n);
+		if (r)
+		{
+			ne_keys_wipe(&K);
 			return r;
+		}
+		/* K is HELD from here to the install below: the keys that passed the check are the keys
+		 * that install, also when the stick is pulled in between */
+		p_log("own patch: Update: the older Prism netemu comes out first");
+		r = remove_core(msg, n);
+		if (r < 0)
+		{
+			ne_keys_wipe(&K);
+			return r;
+		}
 		pins_refresh();	/* ne_remove checked the original back by its sha256; the patch's base check runs again below */
 	}
 	if (p_read(NE_SRC_PATCH, &patch, &pn))
 	{
+		ne_keys_wipe(&K);
 		snprintf(msg, n, "Prism's netemu patch file is missing: reinstall the Prism .pkg. Nothing changed");
 		return -1;
 	}
 	if (p_read(NE_FLASH, &stock, &sn))
 	{
+		ne_keys_wipe(&K);
 		free(patch);
 		snprintf(msg, n, "The netemu file is missing from flash: reinstall the CFW. Nothing changed");
 		return -2;
 	}
-	if (keys_read(&keys, &kn, &curves, &cn))
+	if (K.from == NE_KEYS_NONE && ne_keys_get(&ops, &K) == NE_KEYS_NONE)	/* an Update holds them already */
 	{
 		free(patch);
 		free(stock);
-		snprintf(msg, n, "Put the USB stick with PRISM_KEYS (scetool's keys + ldr_curves) in a port. Nothing changed");
+		snprintf(msg, n, MSG_STICK);
 		return -20;
 	}
-	p_log("own patch: keys read from a USB stick (not copied, not logged)");
+	p_log(K.from == NE_KEYS_KEPT ? "own patch: keys read from the copy kept on this console (not logged)"
+		: "own patch: keys read from a USB stick (not logged)");
 	if (ne_own_patch_target_hex(patch, (size_t)pn, tg))
 		tg[0] = 0;	/* ne_own_prepare refuses a bad patch below */
-	r = ne_own_prepare(stock, (size_t)sn, (const char *)keys, (size_t)kn, curves, (size_t)cn, patch, (size_t)pn,
+	r = ne_own_prepare(stock, (size_t)sn, (const char *)K.k, (size_t)K.kn, K.c, (size_t)K.cn, patch, (size_t)pn,
 			   &cand, &on, msg, n);
-	memset(keys, 0, (size_t)kn);
-	memset(curves, 0, (size_t)cn);
-	free(keys);
-	free(curves);
 	free(patch);
 	snprintf(line, sizeof line, "own patch: prepare %d: %s", r, msg);
 	p_log(line);
 	if (r)
 	{
+		if (K.from == NE_KEYS_KEPT && keys_fault(r))
+			snprintf(msg, n, MSG_KEPT_BAD);
+		ne_keys_wipe(&K);
 		free(stock);
 		return -21;
 	}
@@ -320,6 +386,7 @@ static int own_install(char *msg, int n)
 	    || p_write(NE_OWN_RECORD ".new", (const unsigned char *)rec, strlen(rec)))
 	{
 		free(cand);
+		ne_keys_wipe(&K);
 		snprintf(msg, n, "Could not write Prism's record on the hard disk. Nothing changed");
 		return -22;
 	}
@@ -332,6 +399,7 @@ static int own_install(char *msg, int n)
 	free(cand);
 	if (r < 0)
 	{
+		ne_keys_wipe(&K);
 		sysFsUnlink(NE_OWN_RECORD ".new");
 		pins_refresh();
 		return r;
@@ -339,6 +407,17 @@ static int own_install(char *msg, int n)
 	sysFsUnlink(NE_OWN_RECORD);
 	if (p_rename(NE_OWN_RECORD ".new", NE_OWN_RECORD))
 		p_log("own patch: could not put the record in place (Remove may not recognise the file)");
+	/* the keys WORKED: now, and only now, they may be kept (or the kept copy deleted): ne_keep.h */
+	kr = ne_keep_after(&ops, &K, keep);
+	ne_keys_wipe(&K);
+	if (kr == 1)
+		snprintf(msg, n, "PS2 netemu installed. The keys are kept on this console for later updates");
+	else if (kr == 2)
+		snprintf(msg, n, "PS2 netemu installed. The keys kept on this console were deleted");
+	else if (kr == -2)
+		snprintf(msg, n, "PS2 netemu installed. The keys kept here could not be deleted (" NE_KEEP_DIR ")");
+	else if (kr < 0)
+		snprintf(msg, n, "PS2 netemu installed. The keys could not be kept: keep the stick for updates");
 	return r;
 }
 
@@ -418,7 +497,7 @@ int ne_prism_install(char *msg, int n)
 	return r;
 }
 
-int ne_prism_remove(char *msg, int n)
+static int remove_core(char *msg, int n)
 {
 	int r;
 
@@ -431,6 +510,55 @@ int ne_prism_remove(char *msg, int n)
 		sysFsUnlink(NE_OWN_RECORD);	/* option A: the stock file is back (its backup stays) */
 	}
 	return r;
+}
+
+/* the player's Remove: the original is back, and Prism's kept copy of the keys goes too (ne_keep.h) */
+int ne_prism_remove(char *msg, int n)
+{
+	int r = remove_core(msg, n);
+
+	if (r >= 0)
+	{
+		/* whatever is there, also files a stop left half-made */
+		const int f = ne_keep_forget(&ops);
+
+		if (f > 0)
+		{
+			p_log("keys: the copy kept on this console was deleted with the Remove");
+			snprintf(msg, n, "The original netemu is back. The keys kept on this console were deleted");
+		}
+		else if (f < 0)
+			snprintf(msg, n, "The original netemu is back. The keys kept here could not be deleted (" NE_KEEP_DIR ")");
+	}
+	return r;
+}
+
+/* The kept keys alone, no flash write (without this they could only go with a Remove or at the next
+ * Update). The netemu stays as it is; the next Update asks for the stick. */
+int ne_prism_keys_forget(char *msg, int n)
+{
+	const int f = ne_keep_forget(&ops);
+
+	if (f > 0)
+	{
+		p_log("keys: the copy kept on this console was deleted (the player's choice, SETTINGS)");
+		snprintf(msg, n, "The kept keys were deleted. The next Update needs the PRISM_KEYS stick");
+	}
+	else if (f < 0)
+		snprintf(msg, n, "The keys kept here could not be deleted (" NE_KEEP_DIR ")");
+	else
+		snprintf(msg, n, "No keys are kept on this console");
+	return f;
+}
+
+int ne_prism_keys_kept(void)
+{
+	return own_mode() && ne_keep_have(&ops);
+}
+
+void ne_prism_keep_set(int keep)
+{
+	keep_want = keep != 0;
 }
 
 int ne_prism_recover(char *msg, int n)

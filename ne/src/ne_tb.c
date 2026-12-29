@@ -65,18 +65,24 @@ static int tb_spk_fits(const hs_uac_t *u)
 	       pb <= u->spk.mps && pb <= NE_TB_SPK_PKT;
 }
 
+/* ne79: a microphone alone is enough now, and a webcam has one too. It must not keep a headset out: a device with a speaker takes its place */
+static int tb_taken(const hs_uac_t *u)
+{
+	return tb->alive && (tb_spk_fits(&tb->u) || !tb_spk_fits(u));
+}
+
 int ne_tb_probe(int dev)
 {
 	const u8 *c;
 	hs_uac_t u;
 
-	if (!tb || !tb->want || tb->alive)
+	if (!tb || !tb->want)
 		return 0;
 	c = tb_config(dev, NULL);
 	if (!c)
 		return 0;
 	memset(&u, 0, sizeof(u));
-	return hs_uac_parse(c, (unsigned)(c[2] | c[3] << 8), &u) && tb_fits(&u);
+	return hs_uac_parse(c, (unsigned)(c[2] | c[3] << 8), &u) && tb_fits(&u) && !tb_taken(&u);
 }
 
 int ne_tb_wanted(void)
@@ -93,13 +99,13 @@ const u8 *ne_tb_claim_desc(int dev)
 	const u8 *c, *i = NULL;
 	hs_uac_t u;
 
-	if (!tb || !tb->want || tb->alive)
+	if (!tb || !tb->want)
 		return NULL;
 	c = tb_config(dev, NULL);
 	if (!c)
 		return NULL;
 	memset(&u, 0, sizeof(u));
-	if (!hs_uac_parse(c, (unsigned)(c[2] | c[3] << 8), &u) || !tb_fits(&u))
+	if (!hs_uac_parse(c, (unsigned)(c[2] | c[3] << 8), &u) || !tb_fits(&u) || tb_taken(&u))
 		return NULL;
 	while ((i = ne_usbd_scan(dev, i, USB_DT_INTERFACE)) != NULL)
 		if (i[0] >= 9 && i[2] == u.mic.itf && i[3] == 0)

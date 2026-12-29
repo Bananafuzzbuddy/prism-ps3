@@ -243,6 +243,7 @@ void check_console(void)
 {
 	char hex[65], body[512];
 	u16 v = 0;
+	s64 hen_ver;
 	u64 idps[2] = { 0, 0 };
 	sysFSStat st;
 	FILE *f;
@@ -257,6 +258,8 @@ void check_console(void)
 	fw_row_write();
 	chk.cobra = sc8(0x7001, (u64)(unsigned long)&v, 0) == 0 && v >= 0x0700 && v < 0x1000;	/* SYSCALL8_OPCODE_GET_VERSION2 */
 	chk.cobra_bcd = chk.cobra ? v : 0;
+	chk.hen = sc8(0x1337, 0, 0) == 0x1337;	/* 0.98: webMAN's own HEN test; sc8 returns the raw result */
+	hen_ver = chk.hen ? sc8(0x1339, 0, 0) : 0;
 	if (chk.cobra && sc8(0x7777, 0x0081, (u64)(unsigned long)idps) == 0)		/* PS3MAPI GET_IDPS */
 		chk.model = (int)(idps[0] & 0xFF);	/* byte 7 of the 16 (big-endian): product sub-code */
 	idps[0] = idps[1] = 0;
@@ -320,6 +323,7 @@ void check_console(void)
 	{
 		fprintf(f, "Prism console check\nfirmware %s\ncobra %d bcd %04x\nmodel sub-code %d = %s (family %d)\n", chk.fw, chk.cobra,
 			chk.cobra_bcd, chk.model, model_text(chk.model), model_family(chk.model));
+		fprintf(f, "hen %d version %x\n", chk.hen, (unsigned)hen_ver);	/* 0.98 */
 		fprintf(f, "a01 %d\n%s %s sha256 %s\nflash stage2 %d\nwebMAN %d\nps2_ok %d %s\n", chk.a01, chk.a01 ? "ps2_emu.self" : "ps2_gxemu.self",
 			chk.emu > 0 ? "MATCHES" : chk.emu == 0 ? "DIFFERS" : "MISSING",
 			hex, chk.flash_stage2, chk.wm, chk.ps2_ok, chk.why);

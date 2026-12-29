@@ -225,7 +225,9 @@ count += 2
 # the bench-only ctldry / ctlwipe / ctlrest).
 VSH_SHARED = ("build.sh", "stubgen.py", "prxgen.py", "prxlib.py", "prxcheck.py", "relink_check.py", "stubcheck.py", "src/prxcrt.S",
               "src/halo.S", "src/prx.ld", "src/plugin.h", "src/plug_util.h", "src/prx_rt.h", "src/calldesc.h")
-PLUGINS = (("../re/work/bt_fixb_fe/rel", ("src/btfix.c", "src/btfix.imports")),
+# 12-23 (a session, H1): 0.98 ships the row-reading btfix (build_app.sh: pin/btfix_fw_gated.sprx, built from rel_fw/src with
+# fwguard.h); this list still named 0.97's tree (rel), so the published btfix.c was not the shipped module's
+PLUGINS = (("../re/work/bt_fixb_fe/rel_fw", ("src/btfix.c", "src/btfix.imports", "src/fwguard.h")),
            ("../re/work/ctlclean_d8/plug", ("src/ctlfix.c", "src/ctlfix.imports", "src/ctlcore.h", "src/vsh_code.h")))
 for _d, _fs in PLUGINS:
     for _f in VSH_SHARED:
@@ -288,14 +290,15 @@ def is_data(rel):
 # .nepatch (our bytes only, no Sony bytes) -> ne/, and the clean-room SELF library selfkit_cr -> selfkit/ (NOT its docs/).
 # Never: out*/, regress_*, cheats, tools/apply_*.py and the other dev tools, pc_kit, ref_jupiter, lr/netemu/src (Cobra-derived).
 # 0.97 (12-20): the tree is lr/netemu_rel_hs72 (ne72hs, a session's PUBLISH_LIST.md); the clean-room specs stay the 0.96 ones
-NE_TREE = "netemu_rel_hs72"
+# 0.99 (12-29): the tree is lr/netemu_lat82 (ne82fix; GATE_RESULT.txt there), the patch as built and packed (gate/release.txt)
+NE_TREE = "netemu_lat82"
 NE_PUBLIC = []
 for _f in sorted(os.listdir(os.path.join(lr, NE_TREE + "/src"))):
     if _f.endswith((".c", ".h", ".S", ".ld")):
         NE_PUBLIC.append((NE_TREE + "/src/" + _f, "ne/src/" + _f))
 NE_PUBLIC += [(NE_TREE + "/build_ne.sh", "ne/build_ne.sh"), (NE_TREE + "/tools/ne_patch.py", "ne/tools/ne_patch.py"),
               (NE_TREE + "/tools/mk_nepatch.py", "ne/tools/mk_nepatch.py"),
-              (NE_TREE + "/rel_ne72hs/ne72hs_v2.nepatch", "ne/ne72hs.nepatch")]
+              (NE_TREE + "/rel_ne82fix/ne82fix_v2.nepatch", "ne/ne82fix.nepatch")]
 for _f in sorted(os.listdir(os.path.join(lr, "netemu_rel_wifi_dns/cleanroom"))):
     if _f in ("NET_SPEC.md", "ENTRY_SPEC.md", "PROVENANCE.md") or (_f.startswith("carry_") and _f.endswith(".c")):
         NE_PUBLIC.append(("netemu_rel_wifi_dns/cleanroom/" + _f, "ne/cleanroom/" + _f))
@@ -304,9 +307,9 @@ NE_PUBLIC += [("netemu/selfkit_cr/" + _f, "selfkit/" + _f) for _f in
 NE_PUBLIC += [("netemu/selfkit_cr/probe/" + _f, "selfkit/probe/" + _f)
               for _f in sorted(os.listdir(os.path.join(lr, "netemu/selfkit_cr/probe"))) if _f.endswith(".py")]
 import hashlib as _hl	# noqa: E402
-if _hl.sha256(open(os.path.join(lr, NE_TREE + "/rel_ne72hs/ne72hs_v2.nepatch"), "rb").read()).hexdigest() != \
-        "609f5a7624c649c95449bd31523d5e0a22b483dd14869f3a66a258cf31b2a5b1":
-    sys.exit("ne72hs.nepatch is not the release one")
+if _hl.sha256(open(os.path.join(lr, NE_TREE + "/rel_ne82fix/ne82fix_v2.nepatch"), "rb").read()).hexdigest() != \
+        "dd792bb5028c0c45e57caae6e3117e8d97f49d503346e09e733e1a5b65269759":
+    sys.exit("ne82fix.nepatch is not the release one")
 for _a, _b in NE_PUBLIC:
     copy_file(_a, _b)
     count += 1
@@ -371,6 +374,52 @@ for _rel in ("app/src/ps2cap.c", "app/src/ne_pins.h", "app/src/ne_prism.c", "app
     if _crlf:
         _t = open(_q, "rb").read()
         open(_q, "wb").write(_t.replace(b"\n", b"\r\n"))
+# 0.99 (12-29): the download with a site built in (a test build's switch, off in every package, never public) is cut the same
+# way: its own files go, its blocks and build lines go, the mentions in comments and PC tests too. A reference that is left refuses.
+_DL = "PRISM_PATCH_" + "FETCH"
+for _rel in ("app/src/patchfetch.c", "app/src/patchfetch.h", "app/src/pfetch_core.c", "app/src/pfetch_core.h", "app/host/patchfetch_test.c",
+             "app/host/patchfetch_test.sh", "app/host/patchfetch_mutants.py"):
+    os.remove(os.path.join(repo, _rel))
+    count -= 1
+
+
+def _edit(rel, *steps):
+    """regular expression, replacement, how often it must be found"""
+    _p = os.path.join(repo, rel)
+    _raw = open(_p, "rb").read()
+    _t = _raw.replace(b"\r\n", b"\n").decode("utf-8")
+    for _re, _new, _n in steps:
+        _t, _k = re.subn(_re, _new, _t, flags=re.M)
+        if _k != _n:
+            sys.exit("download cut: %s: %d of %d for %r" % (rel, _k, _n, _re[:70]))
+    open(_p, "wb").write(_t.replace("\n", "\r\n").encode("utf-8") if b"\r\n" in _raw else _t.encode("utf-8"))
+
+
+_edit("app/src/patchpick.c", (r'^#include "patchfetch\.h"\n', "", 1), (r"^#ifdef " + _DL + r"\n(?:(?!#).*\n)*#endif\n", "", 2))
+_edit("app/src/patchimg.c", (r"Out of patchfetch\.c \(0\.98 test 1\), unchanged\. ", "", 1), (r"^#if defined\(PRISM_PATCH_APPLY\) \|\| defined\(" + _DL + r"\)$", "#ifdef PRISM_PATCH_APPLY", 1))
+_edit("app/src/patchimg.h", (r"For the patch download \(patchfetch\.c\) and the pick screen", "For the pick screen", 1))
+_edit("app/src/patchui.c", (r"Out of patchfetch\.c \(0\.98 test 1\)\. ", "", 1), (r" \|\| defined\(" + _DL + r"\)", "", 1))
+_edit("app/src/patchui.h", (r"The popups the patch download \(patchfetch\.c\) and the pick screen \(patchpick\.c\) share", "The popups of the pick screen (patchpick.c)", 1))
+_edit("app/src/settings.c", (r"\(patchfetch\.h patches_browse\)", "(patchpick.c patches_browse)", 1))
+for _rel in ("app/src/pn_fetch_core.c", "app/src/pn_fetch_core.h"):
+    _edit(_rel, (r"\A/\*[\s\S]*?\*/\n", "/* Which patch file belongs to a game (serial and program checksum), and whether what is there is a patch file. */\n", 1))
+_edit("app/src/pn_fetch_core.h", (r"PCSX2 patch collection \| https://raw\.githubusercontent\.com/\S+", "a name | https://a.site/a/folder/", 1))
+_edit("app/src/pn_fetch_core.c", (r" \|\| defined\(" + _DL + r"\)", "", 1), (r"#endif /\* " + _DL + r" \*/", "#endif", 1))
+_edit("app/build_app.sh", (r"; downloads nothing \(that is " + _DL + r"\)\.", "; downloads nothing.", 1),
+      (r" This is NOT the PCSX2 patch download, which stays " + _DL + r"\.", "", 1),
+      (r"^# in: this is NOT " + _DL + r" .*\n", "# in.\n", 1), (r"^    \[ \"\$\{" + _DL + r":-0\}\" = 1 \] && .*\n", "", 1),
+      (r"^# 0\.98 test 1 \(Bananafuzzbuddy 12-21\): the game page's Patches row .*\n# collection\. .*\n", "", 1),
+      (r"^" + _DL + r"=.*\n", "", 1), (r"^if \[ \"\$" + _DL + r"\" = 1 \].*\n", "", 1))
+_edit("app/host/cfg_ppu.sh", (r" patchfetch\b", "", 1))
+_edit("app/host/pick_all.sh", (r" patchfetch_test\.sh", "", 1))
+_edit("app/host/pick_ppu.sh", (r" patchfetch\b", "", 1), (r",patchfetch\}", "}", 1), (r' "-DPRISM_PATCH_APPLY=1 -D' + _DL + r'=1" "-D' + _DL + r'=1"', "", 1))
+for _rel in ("app/host/pick_rows_test.sh", "app/host/pick_screen_test.sh"):
+    _edit(_rel, (r" patchfetch\b", "", 1))
+_edit("app/host/filesrc_wiring_test.py", (r"^.*" + _DL + r".*\n", "", 2))
+# the PC test of build_app.sh's switches is about the cut ones too: not published
+os.remove(os.path.join(repo, "app/host/card32_buildswitch_test.sh"))
+count -= 1
+
 for _f in os.listdir(os.path.join(repo, "app", "host")):
     if _f.startswith("card1_hook"):
         os.remove(os.path.join(repo, "app", "host", _f))
@@ -426,7 +475,12 @@ elif b"{{SUPPORT_LINK}}" in page:
 # ---- refuse anything that must not be published ----
 bad = []
 # 0.95.1: the front page links the feature list, both are this version's, and no result is still open
-_ver = re.search(r'APP_VERSION\s+"([0-9.]+)', open(os.path.join(lr, "app/src/version.h"), encoding="utf-8").read()).group(1)
+# 12-23 (a session): the release version is the non-test APP_VERSION branch, as mk_release.py takes it; the FIRST define
+# is a test build's (it said 0.97 while the release said 0.98) and a final export would have refused a right heading
+_vers = sorted({re.match(r"[0-9.]+", _v).group(0) for _v in re.findall(r'APP_VERSION\s+"([^"]+)"', open(os.path.join(lr, "app/src/version.h"), encoding="utf-8").read()) if "test" not in _v.lower()})
+if len(_vers) != 1:
+    sys.exit("version.h: the non-test APP_VERSION branches give %s, not one release number" % (_vers or "nothing"))
+_ver = _vers[0]
 _rm, _ft = (open(os.path.join(repo, _n), encoding="utf-8").read() for _n in ("README.md", "FEATURES.md"))
 open_texts = []
 if "](COMPATIBILITY.md)" not in _rm or "issues/new?template=test-report.yml" not in _rm:
@@ -549,7 +603,7 @@ for root, dirs, files in os.walk(repo):
             bad.append((rel, "a tool that holds keys"))
         if (low.endswith(SRC_EXT) or f == "Makefile") and rel != "app/tools/export_repo.py":	# (this file names them to cut them)
             _tt = open(p, "rb").read()
-            for _w in (b"PRISM_CARD1_HOOK", b"PRISM_BENCH", b"NE_PIN_BENCH", b"card1_override", b"card1_hook"):
+            for _w in (b"PRISM_CARD1_HOOK", b"PRISM_BENCH", b"NE_PIN_BENCH", b"card1_override", b"card1_hook", b"PRISM_PATCH_FETCH", b"pcsx2_patches", b"patchfetch", b"pfetch_core"):
                 if _w in _tt:
                     bad.append((rel, "test-only code (%s) in a public file" % _w.decode()))
         _hit = ps2_block_public.find(open(p, "rb").read(), PRIV)

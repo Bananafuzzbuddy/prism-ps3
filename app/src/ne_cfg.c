@@ -66,5 +66,41 @@ int ne_cfg_text(char *out, int n, const ne_launch_t *l)
 		out[0] = 0;
 		return -1;
 	}
+	/* 0.99: this start's cheats file is there (ne_cfg.h): exactly 1, nothing else, ever writes the line */
+	if (l->cheats == 1)
+	{
+		const int v = snprintf(out + k, (size_t)(n - k), "cheats=1\n");
+
+		if (v < 0 || v >= n - k || k + v > NE_CFG_MAX)
+		{
+			out[0] = 0;
+			return -1;
+		}
+		k += v;
+	}
+	/* 0.99 test 7: less input delay (lagfix_core.h): exactly 3, nothing else, ever writes the line */
+	if (l->fix == 3)
+	{
+		const int v = snprintf(out + k, (size_t)(n - k), "fix=3\n");
+
+		if (v < 0 || v >= n - k || k + v > NE_CFG_MAX)
+		{
+			out[0] = 0;
+			return -1;
+		}
+		k += v;
+	}
+	/* 0.99: the picture size, last in the file, for every kind of start. 1..4 only: no line is "auto" */
+	if (l->video >= 1 && l->video <= 4)
+	{
+		const int v = snprintf(out + k, (size_t)(n - k), "video=%d\n", l->video);
+
+		if (v < 0 || v >= n - k || k + v > NE_CFG_MAX)
+		{
+			out[0] = 0;
+			return -1;
+		}
+		k += v;
+	}
 	return k;
 }

@@ -32,7 +32,7 @@ const char *vmc_bak_dir = "/dev_hdd0/tmp/prism_vmc_bak";
 #define DF_EXISTS	0x8000
 #define DF_DIR		0x0020
 #define DF_FILE		0x0010
-#define MAX_CL		8192
+#define MAX_CL		32768	/* the clusters of the largest card (a true 32 MB card, vmc.h); was 8192 */
 
 static u32 le32(const u8 *p) { return p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
 static u32 le16(const u8 *p) { return p[0] | ((u32)p[1] << 8); }
@@ -313,7 +313,7 @@ static int wr_open(wr_t *w, card_t *c)
 {
 	memset(w, 0, sizeof *w);
 	w->c = c;
-	w->npages = (u32)(c->len / (c->page + c->spare));
+	w->npages = (u32)(VMC_BODY(c) / (c->page + c->spare));	/* a 32 MB card's mark is no page: never written here */
 	w->dirty = (u8 *)calloc(w->npages, 1);
 	return w->dirty ? 0 : -1;
 }
@@ -324,6 +324,13 @@ static u32 cl_count(card_t *c, u32 bytes)
 {
 	return (bytes + c->cl - 1) / c->cl;
 }
+
+/* a true 32 MB card whose mark says a save was being written when the game stopped (vmc.h busy): its bytes may not
+ * fit together, so nothing here changes it */
+/* The mark's field at +0x14 (vmc.h). netemu ne75mc neither sets nor clears it (claude 32mb, 12-24): it is kept for a
+ * later emulator, and is NO protection against a save that was cut off today. A card that has it set is not changed
+ * here; its saves can still be read and copied off. */
+#define BUSY32	"this 32 MB card is marked as not finished; copy its saves to another card"
 
 /* the root directory's clusters and entry count */
 static u32 root_list(card_t *c, u32 *cl, u32 *rlen)
@@ -420,11 +427,23 @@ static int pkg_from_card(card_t *from, save_t *s, pkg_t *p, char *why, int why_n
 	for (j = 0; j < nf; j++)
 	{
 		u8 *f = p->ents[2 + j];
-		u32 len = le32(f + 4), n = cl_count(from, len), got, k;
+		u32 len = le32(f + 4), n, got, k;
 
+		/* a length the card itself cannot hold, refused HERE, before anything is counted from it (a session's read,
+		 * 12-24): within 1,023 bytes of 4 GB cl_count wrapped to 0, the file passed as an empty one, vmc_ps2_files
+		 * then asked for that many bytes and copied them from nothing, and a .psu got the entry without its bytes */
+		if (len > (u32)VMC_BODY(from))
+		{
+			snprintf(why, why_n, "a file of the save is broken on this card");
+			pkg_free(p);
+			return -1;
+		}
+		n = cl_count(from, len);
 		if (!n)
 			continue;
-		got = chain_list(from, le32(f + 0x10), n, fcl);
+		/* a length no card can hold: refused before fcl[] (MAX_CL entries) is filled. Until now a damaged card
+		 * (a chain that loops, under a huge length) could write past it */
+		got = n > MAX_CL ? 0 : chain_list(from, le32(f + 0x10), n, fcl);
 		p->data[j] = got < n ? NULL : (u8 *)malloc((size_t)n * PKG_CL);
 		if (!p->data[j])
 		{
@@ -509,6 +528,11 @@ static int pkg_to_card_r(pkg_t *p, card_t *to, save_t *repl, char *why, int why_
 	if (!repl && (need > MAX_CL || free_list(to, need, newcl) < need))
 	{
 		snprintf(why, why_n, "not enough room on that card (%u KB needed)", need * to->cl / 1024);
+		return -1;
+	}
+	if (to->busy)
+	{
+		snprintf(why, why_n, "%s", BUSY32);
 		return -1;
 	}
 	if (keep(to))
@@ -886,10 +910,19 @@ int vmc_import_psu(const char *path, card_t *to, char *why, int why_n)
 	fseek(f, 0, SEEK_END);
 	len = ftell(f);
 	fseek(f, 0, SEEK_SET);
-	if (len < 3 * 512 || len > 9L * 1024 * 1024)
+	/* the largest save file is one that fills the card it goes to: 8 MB (as it always was), or a true 32 MB card.
+	 * Until now 9 MB for every card, so a save over 9 MB that Prism itself had written out of a 32 MB card could
+	 * not come back in (claude 32mb's run, 12-24: one file of 25,000,000 bytes) */
+	if (len < 3 * 512 || len > VMC_PS2_32_CARD)
 	{
 		fclose(f);
 		snprintf(why, why_n, "not a .psu save file (its size is wrong)");
+		return -1;
+	}
+	if (!to->big && len > 9L * 1024 * 1024)
+	{
+		fclose(f);
+		snprintf(why, why_n, "not enough room on that card (the save is larger than an 8 MB card)");
 		return -1;
 	}
 	d = (u8 *)malloc((size_t)len);
@@ -997,6 +1030,11 @@ static int delete_ps2(card_t *c, save_t *s, char *why, int why_n)
 	if (nd < cl_count(c, dl * 512))
 	{
 		snprintf(why, why_n, "the save's folder is broken");
+		return -1;
+	}
+	if (c->busy)
+	{
+		snprintf(why, why_n, "%s", BUSY32);
 		return -1;
 	}
 	if (keep(c))

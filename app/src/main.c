@@ -14,6 +14,10 @@
 #include "games.h"
 #include "launch.h"
 #include "webman.h"
+#include "ne_cfg.h"	/* 0.98: NE_CFG_FILE, for a cancelled start */
+#ifdef PRISM_CONFIG_APPLY
+#include "cfg_place.h"
+#endif
 #include "screens.h"
 #include "disc_have.h"
 #include "rip.h"
@@ -45,6 +49,9 @@
 #include "ctlfix.h"	/* 12-15 */
 #include "cardpick.h"	/* 0.97 test: the 32 MB card */
 #include "gamesetio.h"	/* 0.97 test 4: per-game settings */
+#ifdef PRISM_PATCH_APPLY
+#include "cht_build.h"	/* 0.99: the patch apply path (Reset forgets a game's pick) */
+#endif
 
 #define TB_HZ		79800000ULL
 
@@ -328,6 +335,7 @@ static int start_opl(const game_t *g)
 	}
 	if (card_pick(g) != 0)
 		return 0;	/* 0.97 test: as in start() */
+	card_pick_commit(g);	/* 0.98 item 24: OPL's start has no Circle window: written at once, as before */
 	progress(g, "STARTING", g->shown, 0.3f, "Checking OPL's files");
 	opl_g = g;
 	opl_handed = 0;
@@ -352,10 +360,121 @@ static int start_opl(const game_t *g)
 
 static int play_from_disc(const game_t *disc);	/* 0.97 test 9b, after start() */
 
+/* 0.98 (Bananafuzzbuddy 12-21: "if i accidently clicked on a game ... during that time if someone clicks circle you should cancel
+ * the launch"): after the game is mounted and before anything is handed over, LAUNCH_CANCEL_MS with "Circle: cancel".
+ * Circle undoes the start: the play count, the PS2 helper's arming and start request, netemu's start file, webMAN's
+ * mount. 1 = cancelled (say so and stay in Prism)
+ * 0.98 final5: only on a start that is still Prism's own after the mount step (launch.c asks before the mount, cancel_win.h decides):
+ * a PSP or PS3 start, a disc the XMB starts and a PS2 start through the XMB are handed over INSIDE the mount step, so
+ * they get no prompt and no window */
+#include "cancel_win.h"	/* LAUNCH_CANCEL_MS and the decision, tested on the PC (host/cancel_win_test.sh) */
+/* 0.98 final: one line per start, so that a console run says by itself what the pad did (the D5 run had to be argued
+ * from the source). No addresses, no names. by: the look that cancelled, -2 = a press during the mount, -1 = none */
+#define CANCEL_LOG	"/dev_hdd0/tmp/prism_cancel.log"
+static FILE *cancel_log_open(void)
+{
+	FILE *f = fopen(CANCEL_LOG, "ab");
+
+	if (f && fseek(f, 0, SEEK_END) == 0 && ftell(f) > 16384)
+	{
+		fclose(f);
+		f = fopen(CANCEL_LOG, "wb");	/* small for ever: start again */
+	}
+	return f;
+}
+
+static void cancel_log(const unsigned *mnt, unsigned last, unsigned seen, unsigned first, int by, u64 t0)
+{
+	FILE *f = cancel_log_open();
+
+	if (!f)
+		return;
+	/* pre = from start()'s entry to the look before the mount (the card step: nothing watches there); before = that
+	 * look's buttons; last = the mount's last watched look (= before with no watch); first = the window's first look */
+	fprintf(f, "v%s  pre %u ms  mount %u ms  watch %u looks %u  before %04x  last %04x  seen %04x  first %04x  %s %d  window %u ms\n", APP_VERSION, mnt[3], mnt[0],
+		mnt[1], mnt[2], mnt[4], last, seen, first, by == -1 ? "started" : by == -2 ? "cancelled in the mount" : "cancelled at look", by, (unsigned)((tb() - t0) * 1000ULL / TB_HZ));
+	fclose(f);
+}
+
+static int cancel_ask;	/* 0.98 final5: this start offers the Circle cancel (launch.c launch_own, asked before its mount) */
+
+/* 0.98 final5: a start that gets no window leaves its line too, and which of the two noes it was: not offered before
+ * the mount, or offered and then handed over by the mount after all. A console run then shows the route by itself.
+ * No addresses, no names */
+static void cancel_log_none(const unsigned *mnt, unsigned seen)
+{
+	FILE *f = cancel_log_open();
+
+	if (!f)
+		return;
+	fprintf(f, "v%s  pre %u ms  mount %u ms  watch %u looks %u  seen %04x  no window: %s (platform %d, hand-over %d, program %d)\n", APP_VERSION, mnt[3], mnt[0],
+		mnt[1], mnt[2], seen, cancel_ask ? "offered, but the mount handed the start over" : "no cancel is offered on this start", plat, spawn.ps2,
+		spawn.self[0] != 0);
+	fclose(f);
+}
+
+/* mnt: the mount's time in ms, whether it was watched, the watch's looks, the ms before the mount, the buttons before it (for the log) */
+static int launch_cancel_window(const game_t *g, unsigned *was, unsigned seen, const unsigned *mnt)
+{
+	/* 0.98 final (12-23, the slim, D5): was points at the buttons from BEFORE the mount (start() takes them), or from the
+	 * mount's last watched look, not from the window's opening: a Circle that went down during the mount and is still
+	 * down is a new press at the first look. seen holds the buttons that went down during the mount (busy.c's watch): a
+	 * Circle tapped there cancels at the opening. Held from the screen before = never a new press: never a cancel */
+	char resp[64];
+	const unsigned last = *was;
+	const u64 t0 = tb();
+	unsigned first = 0;
+	int t;
+
+	if (!cancel_win_open(cancel_ask, spawn.ps2, spawn.self[0] != 0))
+	{
+		cancel_log_none(mnt, seen);
+		return 0;	/* final5: not offered, or not Prism's own start any more (cancel_win.h): no window, nothing undone */
+	}
+	for (t = 0; t < cancel_win_steps(); t++)
+	{
+		unsigned now;
+
+		progress(g, "STARTING", g->shown, 0.5f + 0.25f * (float)t / cancel_win_steps(), "Circle: cancel");
+		now = buttons();
+		if (t == 0)
+			first = now;
+		if (cancel_win_seen(seen, PAD_CIRCLE) || cancel_win_step(was, now, PAD_CIRCLE))
+		{
+			cancel_log(mnt, last, seen, first, cancel_win_seen(seen, PAD_CIRCLE) ? -2 : t, t0);
+			played_undo();
+			launch_disarm();
+			launch_cancel();
+			sysFsUnlink(NE_CFG_FILE);
+			wm_get("/mount_ps3/unmount", resp, sizeof resp);
+			memset(&spawn, 0, sizeof spawn);
+			card_pick_drop();	/* 0.98 item 24: the card's network writes waited for this window: none now */
+			ui_say("Cancelled: nothing was started.");
+			{
+				/* 0.98 item 24: more taps of Circle do nothing until it has been let go for a second */
+				int quiet = 0, looks = 0;
+
+				do
+				{
+					progress(g, "CANCELLED", g->shown, 0.0f, "Nothing was started");
+					usleep(LAUNCH_CANCEL_STEP_MS * 1000);
+				} while (!cancel_guard_step(&quiet, &looks, buttons(), PAD_CIRCLE));
+			}
+			return 1;
+		}
+		usleep(cancel_win_sleep_us((tb() - t0) * 1000000ULL / TB_HZ, t));	/* the looks 50 ms apart on the clock */
+	}
+	cancel_log(mnt, last, seen, first, -1, t0);
+	return 0;
+}
+
 /* returns 1 when the app should end (spawn.self set, or quit) */
 static int start(const game_t *g)
 {
 	char why[200], msg[260];
+	unsigned cancel_was, cancel_last, cancel_seen, cancel_mnt[5];	/* 0.98 final: the buttons before the mount, at its last look, what went down in it */
+	const u64 t_entry = tb();
+	u64 t_mount;
 	int r;
 
 	if (g->kind == KIND_OPL)
@@ -381,6 +500,12 @@ static int start(const game_t *g)
 		const char *nwhy = "";
 		const int route = ne_route(model_family(chk.model), chk.ne == NE_INSTALLED, g->kind, g->where, &nwhy);
 
+		if (chk.hen && (route == NE_ROUTE_NE || route == NE_ROUTE_REFUSE))	/* 0.98: HEN: no PS2 images, no netemu to install */
+		{
+			snprintf(msg, sizeof msg, "Not started: %s.", ne_hen_why());
+			ui_say(msg);
+			return 0;
+		}
 		if (route == NE_ROUTE_REFUSE)
 		{
 			snprintf(msg, sizeof msg, "Not started: %s.", nwhy);
@@ -473,10 +598,27 @@ static int start(const game_t *g)
 ne_start:
 	if (plat == P_PS2 && (chk.nonbc || g->kind != 4 || chk.ps2_ok) && card_pick(g) != 0)
 		return 0;	/* 0.97 test: which part of a 32 MB card the game sees (cardpick.h); Circle = not started */
-	progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive" : "Mounting the game");
+	cancel_was = buttons();	/* 0.98 final: after the card step, before the mount: a Circle that goes down from here on cancels */
+	cancel_ask = launch_own(plat, g);	/* final5: asked once, here: the mount's screen and the window both go by it */
+	cancel_mnt[1] = (unsigned)busy_watch_start(cancel_was);	/* and the mount is watched (busy.c): a tap inside it counts */
+	t_mount = tb();
+	if (cancel_ask)
+		progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive. Circle: cancel" : "Mounting the game. Circle: cancel");
+	else
+		progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive" : "Mounting the game");	/* final5: handed over inside the mount: no cancel is offered (cancel_win.h) */
 	r = launch_prepare(plat, g, &spawn, why, sizeof(why));
+	cancel_seen = busy_watch_stop(&cancel_last, &cancel_mnt[2]);	/* on every way out of the mount, before anything else reads the pad */
+	cancel_mnt[0] = (unsigned)((tb() - t_mount) * 1000ULL / TB_HZ);
+	cancel_mnt[3] = (unsigned)((t_mount - t_entry) * 1000ULL / TB_HZ);
+	cancel_mnt[4] = cancel_was;
 	if (r == 0)
 		played_mark(plat, g->name, ui_now_s);	/* v0.67: for Continue and "played N times" (played.h) */
+	if (r != 0)
+		card_pick_drop();	/* 0.98 item 24: not started: the card stays as it was */
+	if (r == 0 && launch_cancel_window(g, &cancel_last, cancel_seen, cancel_mnt))
+		return 0;	/* 0.98: Circle */
+	if (r == 0)
+		card_pick_commit(g);	/* 0.98 item 24: the card's network writes, only now that the start is not cancelled */
 	if (r == 0 && spawn.ps2 && chk.nonbc)
 	{
 		/* Prism on non-BC consoles (12-03, Bananafuzzbuddy: no XMB between Prism and the game): this console's own start block
@@ -556,30 +698,57 @@ ne_start:
  * from the drive (no PS2 hardware, and netemu cannot be fed the disc yet). Play copies it to /dev_hdd0/PS2ISO once (rip.c:
  * the same unlock and re-insert steps and the mounted-image guard as "Copy the disc"), then starts that image under
  * netemu like any hard-disk game. A disc already copied there starts at once. */
-static int play_from_disc(const game_t *disc)
+/* 0.98: the best copy in the PS2 list of the disc with this ID (rip.h rip_have_id): the hard disk first, then USB, then a
+ * server; -1 = none */
+static int have_copy(const char *id)
 {
-	char path[300], msg[300];
 	int i, best = -1, best_r = 99;
 
-	/* 0.97 test 12 (Bananafuzzbuddy 12-19): a copy of this disc already in the PS2 list, by its serial, whatever the file is
-	 * called: played from there, nothing copied (disc_have.h). The hard disk first, then USB, then a server */
-	for (i = 0; disc->id[0] && i < n_games[P_PS2]; i++)
+	for (i = 0; id && id[0] && i < n_games[P_PS2]; i++)
 	{
 		const int r = dh_rank(games[P_PS2][i].where, games[P_PS2][i].kind);
 
-		if (r >= 0 && r < best_r && dh_same_id(disc->id, games[P_PS2][i].id))
+		if (r >= 0 && r < best_r && dh_same_id(id, games[P_PS2][i].id))
 		{
 			best = i;
 			best_r = r;
 		}
 	}
+	return best;
+}
+
+static int have_id_path(const char *id, char *path, int path_n)
+{
+	const int k = have_copy(id);
+
+	if (k < 0)
+		return -1;
+	snprintf(path, (size_t)path_n, "%s", games[P_PS2][k].path);
+	return 0;
+}
+
+static int play_from_disc(const game_t *disc)
+{
+	char path[300], msg[300];
+	int i, best;
+
+	/* 0.97 test 12 (Bananafuzzbuddy 12-19): a copy of this disc already in the PS2 list, by its serial, whatever the file is
+	 * called: played from there, nothing copied (disc_have.h). The hard disk first, then USB, then a server */
+	best = have_copy(disc->id);
 	if (best >= 0)
 		return start(&games[P_PS2][best]);
-	if (rip_play_disc(buttons, path, sizeof path, msg, sizeof msg))
+	/* 0.98: the entry may not have its ID yet (seconds after the disc went in): the copy reads it and asks again */
+	rip_have_id = have_id_path;
+	i = rip_play_disc(buttons, path, sizeof path, msg, sizeof msg);
+	rip_have_id = NULL;
+	if (i)
 	{
 		ui_say(msg[0] ? msg : "Nothing copied");
 		return 0;
 	}
+	for (i = 0; i < n_games[P_PS2]; i++)
+		if (!strcmp(games[P_PS2][i].path, path))
+			return start(&games[P_PS2][i]);	/* 0.98: a copy already in the list starts without a rescan */
 	rescan("Looking at the copy");
 	for (i = 0; i < n_games[P_PS2]; i++)
 		if (!strcmp(games[P_PS2][i].path, path))
@@ -809,6 +978,12 @@ int main(int argc, const char *argv[])
 	art_load();
 	tinytees_cover();	/* v0.59: loads the art file again itself if it added the cover */
 	pps_links_clean();	/* v0.72: PPSSPP's empty stand-in files, once the console has restarted (launch.h) */
+#ifdef PRISM_CONFIG_APPLY
+	/* 0.99: the config Prism placed beside the launcher image for the last USB or server game goes when Prism opens
+	 * (it is placed again at the next start): an older Prism installed afterwards would use it for every USB game.
+	 * Only Prism's own unchanged file; one beside a game's own hard-disk image stays (cfg_place.h) */
+	cfg_place_tidy(NE_CARRIER);
+#endif
 	played_load();		/* v0.67: before the first ui_prepare(), which looks for the game to continue */
 	gs_start();		/* 0.97 test 4: card_pick.txt and psp_launcher.txt into the per-game files, once */
 	ui_names_clean = names_clean();	/* 1.00: Settings "Game names: clean" */
@@ -1032,7 +1207,8 @@ int main(int argc, const char *argv[])
 			}
 			last = buttons();
 		}
-		else if (act == DO_PSPL_DEF || act == DO_CARD_ROW || act == DO_GS_RESET || act == DO_CARD_DEF || act == DO_SERVER_ROW || act == DO_SERVER_DEF)
+		else if (act == DO_PSPL_DEF || act == DO_CARD_ROW || act == DO_GS_RESET || act == DO_CARD_DEF || act == DO_SERVER_ROW || act == DO_SERVER_DEF
+			|| act == DO_CARD2_ROW || act == DO_CARD2_DEF)
 		{
 			/* 0.97 test 4: the game page (screens.c): the launcher back to Settings' default, the card row's sheet,
 			 * the game's settings file removed */
@@ -1062,8 +1238,28 @@ int main(int argc, const char *argv[])
 					snprintf(m, sizeof m, gs_game_set(g, "server", NULL) ? "Could not save the choice." : "No server: the card's network settings are left as they are.");
 				else if (act == DO_CARD_DEF)
 					snprintf(m, sizeof m, gs_game_set(g, "card", NULL) ? "Could not save the choice." : "The card is asked for at its next start.");
+				else if (act == DO_CARD2_ROW)
+				{
+					int r = card2_choose(g);	/* 0.99 (card2.h) */
+
+					if (r == 1)
+						snprintf(m, sizeof m, "No PS2 memory card on the hard disk: slot 2 is as the XMB set it.");
+					else if (r == -2)
+						snprintf(m, sizeof m, "Could not save the choice.");
+				}
+				else if (act == DO_CARD2_DEF)
+					snprintf(m, sizeof m, gs_game_set(g, "card2", NULL) ? "Could not save the choice." : "Slot 2: the card the XMB set.");
 				else
-					snprintf(m, sizeof m, gs_game_reset(g) ? "Could not remove its settings." : "Its settings are back to the defaults.");
+				{
+					const int bad = gs_game_reset(g);
+
+#ifdef PRISM_PATCH_APPLY
+					if (!bad)
+						cht_game_forget(g);	/* 0.99: its cheat or patch pick went with the settings: the list of what was on goes too */
+#endif
+					snprintf(m, sizeof m, bad ? "Could not remove its settings." : "Its settings are back to the defaults.");
+				}
+				ui_page_stale();	/* 0.99: a list drew the page under itself before the choice was saved (screens.c) */
 				if (m[0])
 					ui_say(m);
 			}

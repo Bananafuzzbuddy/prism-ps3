@@ -170,6 +170,32 @@ typedef struct
 	u32 plog_pad;
 } ne_slots;
 
+/* ne75mc: what ne_card.c did with the memory cards. Its code has no log (it may run before the module is set up), ne_card_report() reads this. In the
+ * rest of the ne_slots page: nobody but the boot clear touches it otherwise. Not part of ne_slots, so the loader stays as it is */
+typedef struct
+{
+	u32 kind;		/* the card in the slot: 0 none yet, 1 8 MB, 2 32 MB, 3 32 MB but its upper part could not be read (slot left empty) */
+	u32 load_ms;		/* reading the upper part and copying it to video memory */
+	u32 loads;		/* cards loaded */
+	u32 saves;		/* saves with something to write in the upper part, */
+	u32 blocks;		/* 16 KB blocks written by them, */
+	u32 save_ms;		/* time of the last one, without the lower part */
+	u32 fails;		/* blocks that could not be written */
+	u32 logged;		/* ne_card_report's: loads + saves + fails in its last line */
+} ne_card_stat;
+
+typedef struct
+{
+	ne_card_stat card[2];
+	u32 lines;		/* ne_card_report's: lines so far */
+	/* ne77vo, not the cards': the picture size for the TV (ne_vout.c). In this page because netemu may ask before the module is set up */
+	u32 vout;		/* cfg video=: 0 as before, 1 native, 2 720p, 3 1080i, 4 1080p */
+	u32 vseen;		/* 1 the display thread has seen the choice, 2 used it (or the PS3 does not allow it), 3 logged */
+	u32 lat;		/* ne78lat, not the cards': the address of the list events go into, 0 = off (ne_lat.c) */
+} ne_card_log;
+#define NE_CARD_LOG		((volatile ne_card_log *)(NE_SLOTS + sizeof(ne_slots)))
+_Static_assert(sizeof(ne_slots) + sizeof(ne_card_log) <= NE_LDR_DATA - NE_SLOTS, "the cards' numbers must end before the loader's bss");
+
 #define NE_BT_SETUP		0xBB6B8ULL	/* netemu: register the PS3's own pads; the stock call at 0xBAAA0 */
 #define NE_BTP_BUF		2976		/* the loader's bss buffer for the pad file (4 pads = 2972 bytes, rounded to 8) */
 #define NE_PAD_NOCALL		0x7FFFFFFF

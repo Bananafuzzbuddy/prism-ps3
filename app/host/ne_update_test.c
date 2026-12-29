@@ -10,6 +10,9 @@
 #include "ne_install.h"
 #include "ne_prism.h"
 #include "ne_own.h"
+#include "ne_keep.h"
+#include "card32.h"	/* the 32 MB card rule (built here with PRISM_NE_CARD32, as 0.99 is) */
+#include "vidset_core.h"	/* the picture size rule */
 
 static int checks, fails;
 static void ok(const char *what, int good) { checks++; if (!good) fails++; printf("%s %s\n", good ? "PASS" : "FAIL", what); }
@@ -18,6 +21,7 @@ static void ok(const char *what, int good) { checks++; if (!good) fails++; print
 static struct { char path[200]; unsigned char *d; u64 n; int used; } mf[NF];
 static struct { int f; u64 pos; int wr; } fds[16];
 static int blind, fail_flash_write;	/* 1 = a write under /dev_blind fails */
+static const char *no_read, *bad_read;	/* a file that is there and cannot be opened / opens and cannot be read */
 
 static const char *real(const char *p, char *b)	/* /dev_blind = the same partition as /dev_flash */
 {
@@ -41,6 +45,7 @@ s32 sysFsOpen(const char *path, s32 fl, s32 *fd, const void *a, u64 as)
 	int i, f = find(path), w = (fl & 3) != SYS_O_RDONLY;
 	(void)a; (void)as;
 	if (w && (closed(path) || !strncmp(path, "/dev_flash", 10))) return -1;	/* dev_flash is read-only */
+	if (!w && no_read && !strcmp(path, no_read)) return -1;
 	if (w) f = put(path, "", 0);
 	if (f < 0) return -1;
 	for (i = 3; i < 16 && fds[i].f; i++) ;
@@ -49,6 +54,7 @@ s32 sysFsOpen(const char *path, s32 fl, s32 *fd, const void *a, u64 as)
 s32 sysFsRead(s32 fd, void *p, u64 len, u64 *nr)
 {
 	int f = fds[fd].f - 1; u64 n = mf[f].n - fds[fd].pos; if (n > len) n = len;
+	if (bad_read && !strcmp(mf[f].path, bad_read)) { *nr = 0; return -1; }
 	memcpy(p, mf[f].d + fds[fd].pos, n); fds[fd].pos += n; *nr = n; return 0;
 }
 s32 sysFsWrite(s32 fd, const void *p, u64 n, u64 *w)
@@ -81,6 +87,10 @@ static unsigned char *load(const char *p, u64 *n)
 	if (!f) { printf("BROKEN: no file %s\n", p); exit(3); }
 	fseek(f, 0, SEEK_END); *n = (u64)ftell(f); rewind(f); d = malloc(*n); if (fread(d, 1, *n, f) != *n) exit(3); fclose(f); return d;
 }
+/* what 0.99 offers on a console without PS2 hardware, from the two answers of ONE look at the flash: the 32 MB card
+ * rule and the picture size rule. Both are OK only on exactly this package's emulator */
+static int c32(void) { const int k = ne_prism_state(); return card32_state(1, 0, k, ne_prism_exact()); }
+static int vid(void) { const int k = ne_prism_state(); return vid_rule(1, 1, 0, k == NE_INSTALLED, k == NE_OLDER, ne_prism_exact()); }
 static int rec_is(const char *want)	/* the record names this target */
 {
 	int i = find(NE_OWN_RECORD); char t[41];
@@ -103,24 +113,109 @@ int main(int c, char **v)
 	put(NE_FLASH, st, sn); put(NE_SRC_PATCH, old, on); put(KEYS, k, kn); put(CURV, cv, cn);
 	put(NE_SRC_CHT, "cht", 3); put(NE_SRC_CARRIER, "iso", 3);
 
-	ok("stock console: Install offered", ne_prism_state() == NE_STOCK && ne_row(1, NE_STOCK, 1) == NE_ROW_INSTALL);
+	ok("stock console: Install offered", ne_prism_state() == NE_STOCK && ne_row(1, NE_STOCK, 1, 0) == NE_ROW_INSTALL);
+	ok("a stock console is not exact", !ne_prism_exact());
+	ok("a stock console: a 32 MB card and the picture size need the Install", c32() == CARD32_NO_NETEMU && vid() == VID_ST_NO_NETEMU);
+	/* the box says yes (the default) and the write to flash fails: the keys did not work, so none is kept */
+	fail_flash_write = 1; r = ne_prism_install(msg, sizeof msg); fail_flash_write = 0; printf("     %d: %s\n", r, msg);
+	ok("a first Install that fails at the flash write: refused, stock file still there, NO key kept", r < 0 && is(NE_FLASH, st, sn)
+	   && find(NE_KEEP_KEYS) < 0 && find(NE_KEEP_CURVES) < 0 && ne_prism_state() == NE_STOCK && !ne_prism_exact());
+	/* 0.99 (ne_keep.h): the keys may be kept on the console. This Install is the 0.98 one: nothing kept (the box said no) */
+	ne_prism_keep_set(0);
 	r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
 	ok("Install with the old patch, on its target", r == 1 && rec_is(to) && ne_prism_state() == NE_INSTALLED && !blind);
+	ok("the box said no: no key is kept on the console", find(NE_KEEP_KEYS) < 0 && find(NE_KEEP_CURVES) < 0 && !ne_prism_keys_kept());
+	ok("installed from the package's own patch: exact", ne_prism_exact());
+	ok("there a 32 MB card and the picture size are offered", c32() == CARD32_OK && vid() == VID_ST_OK);
 
 	put(NE_SRC_PATCH, nw, nn);	/* the Prism update was installed */
-	ok("new Prism: Update offered", ne_prism_state() == NE_OLDER && ne_row(1, NE_OLDER, 1) == NE_ROW_UPDATE);
+	ok("new Prism: Update offered", ne_prism_state() == NE_OLDER && ne_row(1, NE_OLDER, 1, 0) == NE_ROW_UPDATE);
 	i = find(NE_FLASH); fn = mf[i].n; was = malloc(fn); memcpy(was, mf[i].d, fn);
 	del(KEYS); r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
 	ok("no key stick: refused, flash and record as before, Update still offered", r < 0 && is(NE_FLASH, was, fn) && rec_is(to) && ne_prism_state() == NE_OLDER);
 	put(KEYS, k, kn); fail_flash_write = 1; r = ne_prism_install(msg, sizeof msg); fail_flash_write = 0;
 	ok("flash write fails: refused, the old netemu still there, Update still offered", r < 0 && is(NE_FLASH, was, fn) && ne_prism_state() == NE_OLDER);
+	ok("a refused Update keeps no key", find(NE_KEEP_KEYS) < 0 && find(NE_KEEP_CURVES) < 0);
+	{
+		/* 0.99: ne_prism_exact (ne_prism.h). The state is what 0.98 says in every one of these cases; what only THIS
+		 * package's emulator can do (a 32 MB card, the picture size) asks the exact question, and gets no whenever
+		 * the answer cannot be had. NOTHING here may change flash or the record */
+		unsigned char *bad = malloc(nn);
+
+		ok("an older Prism's netemu (Update offered): not exact", ne_prism_state() == NE_OLDER && !ne_prism_exact());
+		ok("an older Prism's netemu: both say Update first", c32() == CARD32_OLD_NETEMU && vid() == VID_ST_OLD_NETEMU);
+		put(NE_SRC_PATCH, old, on);
+		ok("the package's patch is the installed one: Installed AND exact", ne_prism_state() == NE_INSTALLED && ne_prism_exact());
+		memcpy(bad, old, on < nn ? on : nn); bad[0] ^= 0x55; put(NE_SRC_PATCH, bad, on < nn ? on : nn);
+		ok("a damaged packed patch: Installed as up to 0.98, NOT exact", ne_prism_state() == NE_INSTALLED && !ne_prism_exact());
+		ok("a damaged packed patch: no 32 MB card, no picture size (cannot tell)", c32() == CARD32_UNSURE && vid() == VID_ST_UNSURE);
+		r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
+		ok("an Install there changes nothing", is(NE_FLASH, was, fn) && rec_is(to));
+		put(NE_SRC_PATCH, bad, 0);
+		ok("an empty packed patch: Installed, NOT exact", ne_prism_state() == NE_INSTALLED && !ne_prism_exact());
+		ok("an empty packed patch: cannot tell", c32() == CARD32_UNSURE && vid() == VID_ST_UNSURE);
+		put(NE_SRC_PATCH, old, on); no_read = NE_SRC_PATCH;
+		ok("a packed patch that is there and cannot be opened: Installed, NOT exact", ne_prism_state() == NE_INSTALLED && !ne_prism_exact());
+		ok("a packed patch that cannot be opened: cannot tell", c32() == CARD32_UNSURE && vid() == VID_ST_UNSURE);
+		r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
+		ok("an Install there changes nothing: the working netemu stays in flash, the record stays", is(NE_FLASH, was, fn) && rec_is(to));
+		no_read = NULL; bad_read = NE_SRC_PATCH;
+		ok("a packed patch that opens and whose read fails: Installed, NOT exact", ne_prism_state() == NE_INSTALLED && !ne_prism_exact());
+		ok("a packed patch whose read fails: cannot tell", c32() == CARD32_UNSURE && vid() == VID_ST_UNSURE);
+		r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
+		ok("an Install there changes nothing either", is(NE_FLASH, was, fn) && rec_is(to));
+		bad_read = NULL; no_read = NE_OWN_RECORD;
+		ne_prism_state();
+		ok("the record cannot be opened: never exact", !ne_prism_exact());
+		ok("the record cannot be opened: never a 32 MB card, never the picture size", c32() != CARD32_OK && vid() != VID_ST_OK);
+		no_read = NULL;
+		del(NE_SRC_PATCH);
+		ok("NO packed patch at all: Installed as up to 0.98, NOT exact", ne_prism_state() == NE_INSTALLED && !ne_prism_exact());
+		ok("NO packed patch at all: cannot tell", c32() == CARD32_UNSURE && vid() == VID_ST_UNSURE);
+		put(NE_SRC_PATCH, old, on);
+		{
+			/* the record gone and the flash file one the BUILD's own pin names (an NE_SHIP test package's emulator):
+			 * whatever the state says then, it is not exact */
+			int ri = find(NE_OWN_RECORD); u64 rn = mf[ri].n; unsigned char *rc = malloc(rn);
+
+			memcpy(rc, mf[ri].d, rn); del(NE_OWN_RECORD);
+			ne_prism_state();
+			ok("no record: never exact", !ne_prism_exact());
+			ok("no record: never a 32 MB card, never the picture size", c32() != CARD32_OK && vid() != VID_ST_OK);
+			put(NE_OWN_RECORD, rc, rn); free(rc);
+		}
+		ok("everything back: Installed and exact again (no one-way door)", ne_prism_state() == NE_INSTALLED && ne_prism_exact() && is(NE_FLASH, was, fn) && rec_is(to));
+		put(NE_SRC_PATCH, nw, nn);
+		ok("and with the new patch in the package: Update offered, not exact", ne_prism_state() == NE_OLDER && !ne_prism_exact());
+		free(bad);
+	}
 	r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
 	ok("Update done: installed, on the NEW target", r == 1 && rec_is(tn) && ne_prism_state() == NE_INSTALLED && !is(NE_FLASH, was, fn) && !blind);
-	ok("no Update offered after it", ne_row(1, ne_prism_state(), 1) == NE_ROW_REMOVE);
+	ok("and exact", ne_prism_exact());
+	ok("after the Update a 32 MB card and the picture size are offered", c32() == CARD32_OK && vid() == VID_ST_OK);
+	ok("this Update kept the keys on the console, the same bytes as the stick's", is(NE_KEEP_KEYS, k, kn) && is(NE_KEEP_CURVES, cv, cn) && ne_prism_keys_kept());
+	{
+		/* the next Prism update, with no stick in the console: the kept keys do it. Stand-in: the flash goes back to the
+		 * OLD patch's state by a Remove and an Install from the old patch, the stick is pulled, then the Update */
+		ne_prism_keep_set(1);
+		put(NE_SRC_PATCH, old, on);
+		ok("an older patch in the package again: Update offered", ne_prism_state() == NE_OLDER);
+		del(KEYS); del(CURV);
+		r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
+		ok("Update WITHOUT the stick, from the kept keys: on the old target", r == 1 && rec_is(to) && ne_prism_state() == NE_INSTALLED);
+		put(NE_SRC_PATCH, nw, nn);
+		r = ne_prism_install(msg, sizeof msg); printf("     %d: %s\n", r, msg);
+		ok("and again without the stick: on the NEW target, keys still kept", r == 1 && rec_is(tn) && ne_prism_state() == NE_INSTALLED && is(NE_KEEP_KEYS, k, kn) && is(NE_KEEP_CURVES, cv, cn));
+		put(KEYS, k, kn); put(CURV, cv, cn);
+	}
+	ok("no Update offered after it", ne_row(1, ne_prism_state(), 1, 0) == NE_ROW_REMOVE);
 	ok("the kept original is the stock file", is(NE_BACKUP, st, sn));
 	ok("nothing left half done in flash", find(NE_FLASH_OLD) < 0 && find(NE_FLASH_NEW) < 0);
 	r = ne_prism_remove(msg, sizeof msg); printf("     %d: %s\n", r, msg);
 	ok("Remove puts the stock file back", r == 1 && is(NE_FLASH, st, sn) && ne_prism_state() == NE_STOCK);
+	ok("the stock file is not exact", !ne_prism_exact());
+	ok("after Remove neither is offered", c32() == CARD32_NO_NETEMU && vid() == VID_ST_NO_NETEMU);
+	ok("Remove deletes the kept keys", find(NE_KEEP_KEYS) < 0 && find(NE_KEEP_CURVES) < 0 && !ne_prism_keys_kept());
 	printf("ne_update: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;
 }

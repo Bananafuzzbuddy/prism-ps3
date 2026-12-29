@@ -14,6 +14,12 @@
 
 #define CTLFIX_PRX	"/dev_hdd0/game/PRSM00001/USRDIR/ctlfix.sprx"
 #define CTLFIX_REQ	"/dev_hdd0/tmp/prism_ctlfix.txt"
+/* Bananafuzzbuddy 12-26: with the icon row the pad rows are on the CONTROLLERS page only */
+#ifdef PRISM_HOME_BAR
+#define PAD_PAGE	"on the CONTROLLERS page"
+#else
+#define PAD_PAGE	"in SETTINGS"
+#endif
 #define CTLFIX_RES	"/dev_hdd0/tmp/prism_ctlfix_result.txt"
 #define CTLFIX_MARK	"/dev_hdd0/game/PRSM00001/USRDIR/ctlfix.when"	/* the clock when the button was pressed */
 #define REG_MAX		(512 * 1024)
@@ -226,11 +232,11 @@ const char *ctlfix_startup(void)
 		return ctlfix_blocks_ps2();
 	r = in.result;
 	if (!in.result_ok)
-		snprintf(m, sizeof m, "The DS4 repair did not run, nothing was changed. You can start it again in SETTINGS.");
+		snprintf(m, sizeof m, "The DS4 repair did not run, nothing was changed. You can start it again " PAD_PAGE ".");
 	else if (r.end == CTLFIX_DONE && in.scan_ok && !in.scan.matches)
 		snprintf(m, sizeof m, "DS4 repair done: %u wrong record%s removed.", r.wiped, r.wiped == 1 ? "" : "s");
 	else if (r.end == CTLFIX_DONE || r.end == CTLFIX_NOT_ALL)
-		snprintf(m, sizeof m, "The DS4 repair is not complete: %d left. You can start it again in SETTINGS.", ctlfix_count());
+		snprintf(m, sizeof m, "The DS4 repair is not complete: %d left. You can start it again " PAD_PAGE ".", ctlfix_count());
 	else
 		snprintf(m, sizeof m, "The DS4 repair stopped before it changed anything (code %u).", r.end);
 	/* a request the module never took must not run later; then the marks go */

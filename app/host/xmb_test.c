@@ -792,6 +792,119 @@ static void t_flags(void)
 	ok("Off reports a flag error and still clears the other flag", xmb_off(&ops, m, sizeof m) < 0 && !find(path[1]), m);
 }
 
+/* 0.98 (NEXT_UPDATE_LIST 10): a face left on by other system software is taken out at Prism's start (xmb_fw_check) */
+static int answer_is(unsigned long long size)
+{
+	char t[32];
+	mf_t *f = find(XMB_UNTESTED);
+
+	snprintf(t, sizeof t, "%llu\n", size);
+	return f && !f->dir && f->n == strlen(t) && !memcmp(f->d, t, strlen(t));
+}
+
+static void t_fw(void)
+{
+	static unsigned char big[VSH_N + 16];
+	char m[256], a[65], b[65];
+	int r, k, done_at = 0, offs = 0, pass, broke = 0;
+
+	console(0, WM_PLUGIN); script(USER_CRLF); do_on();
+	snap(a); nwrites = 0;
+	r = xmb_fw_check(&ops, 1, m, sizeof m); snap(b);
+	ok("W01 known system software: the face stays, nothing written, nothing said", r == 0 && !m[0] && !strcmp(a, b) && nwrites == 0 && xmb_state(&ops) == 1, m);
+	put(XMB_VSH, vsh, VSH_N - 1, 0);	/* other system software went in; nobody said yes to anything there */
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W02 other system software, face on: turned off, the user's own lines kept", r == 1 && xmb_state(&ops) == 0 && !find(XMB_MODULE) && !find(XMB_FONT) && is_text(USER_CRLF), m);
+	ok("W03 ... and it says so in these words", !strcmp(m, "Prism face turned off: the system software is not the one it was turned on for. SETTINGS turns it on again."), m);
+	ok("W04 ... nothing left half done", !temps_left() && !find(XMB_UNTESTED), "a temp or the answer file is there");
+	snap(a); nwrites = 0;
+	r = xmb_fw_check(&ops, 0, m, sizeof m); snap(b);
+	ok("W05 face off: nothing done, nothing said", r == 0 && !m[0] && !strcmp(a, b) && nwrites == 0, m);
+
+	console(3, WM_PLUGIN); script(USER_LF);	/* untested vsh.self: the user says yes to the warning */
+	r = xmb_on(&ops, XG_VSH, 1, m, sizeof m);
+	ok("W06 a yes to the warning: on, and the answer is kept with this vsh.self's size", r == 0 && xmb_state(&ops) == 1 && answer_is(VSH_N), m);
+	snap(a); nwrites = 0;
+	r = xmb_fw_check(&ops, 0, m, sizeof m); snap(b);
+	ok("W07 untested, but the yes was given on this vsh.self: stays, nothing written", r == 0 && !m[0] && !strcmp(a, b) && nwrites == 0 && xmb_state(&ops) == 1, m);
+	memset(big, 7, sizeof big);
+	put(XMB_VSH, big, VSH_N + 16, 0);	/* other system software again: a size with the same digits but the last two */
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W08 the yes was for another vsh.self: turned off, the answer forgotten", r == 1 && xmb_state(&ops) == 0 && !find(XMB_UNTESTED) && is_text(USER_LF), m);
+
+	console(3, WM_PLUGIN); xmb_on(&ops, XG_VSH, 1, m, sizeof m); drop(find(XMB_VSH));
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W09 vsh.self cannot be sized any more: turned off", r == 1 && xmb_state(&ops) == 0, m);
+	console(1, WM_PLUGIN); xmb_on(&ops, XG_VSH, 1, m, sizeof m);	/* no vsh.self at the yes: the answer names size 0 */
+	ok("W10a (set-up) on, with an answer for size 0", xmb_state(&ops) == 1 && answer_is(0), m);
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W10 a yes given without a readable vsh.self keeps nothing on", r == 1 && xmb_state(&ops) == 0, m);
+
+	console(0, WM_PLUGIN); do_on(); put(XMB_MARKER, "", 0, 1); put(XMB_VSH, vsh, VSH_N - 1, 0);
+	ok("W11a (set-up) a face stopped by its marker", xmb_state(&ops) == 2, "state");
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W11 stopped face, other system software: taken out too", r == 1 && xmb_state(&ops) == 0 && !find(XMB_MARKER) && !find(XMB_MODULE), m);
+
+	console(0, WM_PLUGIN); put(XMB_UNTESTED, "123\n", 4, 0); do_on();
+	ok("W12 On on tested system software keeps no answer file", xmb_state(&ops) == 1 && !find(XMB_UNTESTED), "an old answer was left");
+	console(3, WM_PLUGIN); xmb_on(&ops, XG_VSH, 1, m, sizeof m); do_off();
+	ok("W13 Off forgets the answer", xmb_state(&ops) == 0 && !find(XMB_UNTESTED), "the answer file was left");
+	console(0, WM_PLUGIN); do_on(); put(XMB_UNTESTED, "1\n", 2, 0); put(XMB_VSH, vsh, VSH_N - 1, 0);
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W14 an answer for another size does not keep it on", r == 1 && xmb_state(&ops) == 0, m);
+	console(0, WM_PLUGIN); do_on(); put(XMB_VSH, vsh, VSH_N - 1, 0); put(XMB_UNTESTED, "", 0, 0);
+	r = xmb_fw_check(&ops, 0, m, sizeof m);
+	ok("W15 an empty answer file does not keep it on", r == 1 && xmb_state(&ops) == 0, m);
+
+	/* a fault at every step of the On after a yes: never a face that is on without its kept answer */
+	for (pass = 0; pass < 2; pass++)	/* 0: step k fails; 1: the write at step k lands damaged and says it is fine */
+	for (done_at = 0, k = 1; k < 200 && !done_at && !broke; k++)
+	{
+		console(3, WM_PLUGIN); script(USER_CRLF);
+		if (pass)
+			corrupt_at = k;
+		else
+			fail_at = k;
+		r = xmb_on(&ops, XG_VSH, 1, m, sizeof m);
+		if (opn < k)
+			done_at = k;	/* the whole On ran before step k */
+		fail_at = corrupt_at = 0;
+		/* (a fault at the sizing of vsh.self gives an answer for size 0: on, and W10 shows the next start takes it out) */
+		if ((xmb_state(&ops) && !answer_is(VSH_N) && !answer_is(0)) || (r == 0 && !xmb_state(&ops)))
+		{
+			broke = 1 + pass;
+			snprintf(m, sizeof m, "pass %d step %d r %d", pass, k, r);
+			break;
+		}
+	}
+	ok("W16 a fault or a damaged write at any step of On never leaves an untested face on without its answer", !broke && done_at != 0, broke ? m : "the On never ran to its end");
+	/* a fault at every step of the check itself: off (or still whole and on); never half */
+	done_at = 0;
+	for (k = 1; k < 200 && !done_at; k++)
+	{
+		console(0, WM_PLUGIN); script(USER_CRLF); do_on(); put(XMB_VSH, vsh, VSH_N - 1, 0);
+		snap(a);
+		fail_at = opn + k;
+		r = xmb_fw_check(&ops, 0, m, sizeof m);
+		if (opn < fail_at)
+			done_at = k;
+		fail_at = 0;
+		snap(b);
+		if (temps_left() && (xmb_recover(&ops), temps_left()))
+			break;
+		if (r == 1 && xmb_state(&ops))
+			break;
+		if (r == 0 && strcmp(a, b))
+			break;	/* "left alone" (autoexec.bat could not be read at that moment) must mean nothing was touched */
+		if (r == 0 && m[0])
+			break;
+		if (r == 1)
+			offs++;
+	}
+	snprintf(m, sizeof m, "step %d r %d offs %d", k, r, offs);
+	ok("W17 a fault at any step of the check: off, told as failed, or nothing touched at all", done_at != 0 && offs > 0, m);
+}
+
 int main(void)
 {
 	fill(vsh, VSH_N, 1);
@@ -806,9 +919,11 @@ int main(void)
 	t_gate();
 	t_pins();
 	t_flags();
+	t_fw();
 	t_faults();
 	rename_replaces = 1;	/* the fault runs again with renames that replace: nothing may rely on either rule */
 	t_faults();
+	t_fw();
 	printf("xmb_test: %d checks, %d FAILED\n", checks, fails);
 	return fails ? 1 : 0;
 }

@@ -184,15 +184,15 @@ int main(void)
 
 	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
 	{
-		r = ne_row(rows[i].cobra, rows[i].ne, rows[i].ship);
+		r = ne_row(rows[i].cobra, rows[i].ne, rows[i].ship, 0);
 		snprintf(d, sizeof d, "cobra %d, netemu %d, SELF %s: row %d, want %d", rows[i].cobra, rows[i].ne, rows[i].ship ? "packed" : "NOT packed",
 			r, rows[i].want);
 		ok("N1 the netemu row", r == rows[i].want, d);
 		if (!rows[i].ship)
 			ok("N2 no SELF packed: Install / Update never offered", r != NE_ROW_INSTALL && r != NE_ROW_UPDATE, d);
 	}
-	ok("N3 no SELF packed, this Prism's NE in flash: Remove still offered", ne_row(1, NE_INSTALLED, 0) == NE_ROW_REMOVE, "not offered");
-	ok("N3 no SELF packed, an older NE in flash: Remove offered (a tester goes back to stock)", ne_row(1, NE_OLDER, 0) == NE_ROW_REMOVE,
+	ok("N3 no SELF packed, this Prism's NE in flash: Remove still offered", ne_row(1, NE_INSTALLED, 0, 0) == NE_ROW_REMOVE, "not offered");
+	ok("N3 no SELF packed, an older NE in flash: Remove offered (a tester goes back to stock)", ne_row(1, NE_OLDER, 0, 0) == NE_ROW_REMOVE,
 		"not offered");
 
 	/* ne_prism.c on a disk without the SELF (the flash holds something: Install must not even look) */

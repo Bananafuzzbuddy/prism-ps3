@@ -18,8 +18,17 @@ MUTANTS = [
      "an older NE in flash, no SELF: Remove not offered (a tester cannot go back to stock)"),
     ("Q3", "ne_gate.c", "\tif (ne == NE_INSTALLED)\n\t\treturn NE_ROW_REMOVE;", "\tif (ne == NE_INSTALLED)\n\t\treturn ship ? NE_ROW_REMOVE : NE_ROW_NONE;",
      "Remove gated on the SELF being packed"),
-    ("Q4", "ne_prism.c", "\tif (p_read(NE_SRC_SELF, &self, &sn))\n\t{", "\tif (p_read(NE_SRC_SELF, &self, &sn) && 0)\n\t{",
+    ("Q4", "ne_prism.c", "\tif (p_read(NE_SRC_SELF, &self, &sn))", "\tif (p_read(NE_SRC_SELF, &self, &sn) && 0)",
      "Install goes on with no SELF (to the flash swap)"),
+    # 0.98: HEN (ne_gate_test.c)
+    ("Q5", "ne_gate.c", "\tif (hen)\n\t\treturn NE_ROW_NONE;", "\tif (0)\n\t\treturn NE_ROW_NONE;", "HEN check removed from ne_row: HEN is offered Install"),
+    ("Q6", "ne_gate.c", "\tif (hen)\n\t\treturn NE_ROW_NONE;", "\tif (!hen)\n\t\treturn NE_ROW_NONE;", "HEN check inverted in ne_row"),
+    ("Q7", "ne_gate.c", "\tif (hen && nonbc)\n\t\treturn \"to keep it, not to play from\";", "\tif (hen && nonbc)\n\t\treturn \"to play it, install PS2 netemu\";",
+     "the HEN USB note says install PS2 netemu"),
+    ("Q8", "ne_gate.c", "\treturn \"PS2 disc images do not start on HEN: they need a CFW\";", "\treturn \"PS2 games on this console start under netemu: SETTINGS, PS2 netemu, Install\";",
+     "the HEN refusal points to Install"),
+    ("Q9", "ne_gate.c", "\tif (hen)\n\t\treturn \"PS2 netemu: needs a CFW\";", "\tif (hen && row < 0)\n\t\treturn \"PS2 netemu: needs a CFW\";",
+     "the SETTINGS row still says Install on HEN"),
 ]
 
 

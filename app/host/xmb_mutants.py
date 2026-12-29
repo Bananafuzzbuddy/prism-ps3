@@ -71,6 +71,19 @@ MUTANTS = [
     ("F5", "xmb_face.c", "\t\tif (on < 0 || o->unlink(flags[i]) != 0 || flag_on(o, flags[i]) != 1)\n\t\t\tflag_error = 1;",
      "\t\tif (on < 0)\n\t\t\tflag_error = 1;", "Off leaves the settings' files behind"),
     ("F6", "xmb_face.c", "\tif (!r && flag_error)\n\t\tr = -10;", "", "Off's flag failure not reported"),
+    # 0.98 (NEXT_UPDATE_LIST 10): xmb_fw_check, the face left on by other system software
+    ("W1", "xmb_face.c", "\tif (known || !xmb_state(o))\n\t\treturn 0;", "\tif (known || !xmb_state(o) || n > 0)\n\t\treturn 0;", "the start-up check never acts"),
+    ("W2", "xmb_face.c", "\tif (known || !xmb_state(o))\n\t\treturn 0;", "\tif ((known && n == 0) || !xmb_state(o))\n\t\treturn 0;", "a known system software's face is taken out too"),
+    ("W3", "xmb_face.c", "\tif (kept)\n\t\treturn 0;", "\tif (kept && n == 0)\n\t\treturn 0;", "the yes given on this vsh.self is ignored"),
+    ("W4", "xmb_face.c", 'kept = dn == (unsigned long long)tl && !memcmp(d, t, (size_t)tl) && strcmp(t, "0\\n") != 0;', "kept = dn > 0 && tl > 0;", "any answer file keeps the face on (size not compared)"),
+    ("W5", "xmb_face.c", ' && strcmp(t, "0\\n") != 0;', ";", "an answer for size 0 (vsh.self unreadable) keeps the face on"),
+    ("W6", "xmb_face.c", "\tr = xmb_off(o, m, (int)sizeof m);\n\tlogf_(o, \"fw check: off\", r);", "\tr = 0;\n\tm[0] = 0;\n\tlogf_(o, \"fw check: off\", r);", "says it turned the face off without doing it"),
+    ("W7", "xmb_face.c", "\tif (gate == XG_VSH)\n\t{\n\t\tchar t[32];", "\tif (gate == XG_VSH && n == 0)\n\t{\n\t\tchar t[32];", "the yes to the warning is not kept"),
+    ("W8", "xmb_face.c", "\n\t\t    || !same(o, XMB_UNTESTED, (const unsigned char *)t, (unsigned long long)tl))", ")", "the kept answer is not read back"),
+    ("W9", "xmb_face.c", "\tif (o->exists(XMB_UNTESTED))\t/* 0.98: a yes to the warning ends with the face */\n\t\to->unlink(XMB_UNTESTED);\n", "", "Off leaves the kept answer behind"),
+    ("W10", "xmb_face.h", "the system software is not the one it was turned on for. SETTINGS turns it on again.", "wrong system software.", "the start-up line not the agreed words"),
+    ("W11", "xmb_face.c", "\telse if (o->exists(XMB_UNTESTED))\n\t\to->unlink(XMB_UNTESTED);\n", "", "On on tested system software leaves an old answer"),
+    ("W12", "xmb_face.c", "kept = dn == (unsigned long long)tl && !memcmp(d, t, (size_t)tl)", "kept = dn >= 1 && !memcmp(d, t, 1)", "only the first digit of the size is compared"),
 ]
 
 

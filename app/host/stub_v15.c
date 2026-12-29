@@ -86,3 +86,8 @@ int wm_shortcuts_restyle(int was_clean, char *msg, int n) { (void)was_clean; if 
 
 /* 12-12: the XMB card list (src/vmcxmb.c is console only) */
 int vmc_xmb_note(const char *file) { (void)file; return 0; }
+
+/* 0.99: ne_prism_exact (src/ne_prism.c is console only): 1 = the netemu in flash is this package's (card32.h asks it
+ * through mcard.c). render.c sets it to 0 for the picture of "installed, but Prism cannot tell which" */
+int stub_ne_exact = 1;
+int ne_prism_exact(void) { return stub_ne_exact; }

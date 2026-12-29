@@ -260,6 +260,33 @@ int ps2cap_card_put(u8 *blk, const char *file)
 	return 0;
 }
 
+/* 0.99 (card2.h): slot 2's card name. Call it AFTER slot 1 is settled. file NULL or "": slot 2 emptied, 0. A name the
+ * block's own check would refuse (as above): -1, blk unchanged. The SAME card as slot 1 holds now (any case): slot 2
+ * emptied, 1 (never one file in both slots). Else the name is written: 0. */
+int ps2cap_card2_put(u8 *blk, const char *file)
+{
+	size_t l = file ? strlen(file) : 0, i;
+	char s1[0x81];
+
+	if (!l)
+	{
+		memset(blk + 0x19E, 0, 0x80);
+		return 0;
+	}
+	if (l >= 0x80 || strchr(file, '/') || !strcmp(file, ".") || !strcmp(file, ".."))
+		return -1;
+	for (i = 0; i < l; i++)
+		if ((u8)file[i] < 0x20 || (u8)file[i] > 0x7E)
+			return -1;
+	memcpy(s1, blk + 0x11E, 0x80);
+	s1[0x80] = 0;
+	memset(blk + 0x19E, 0, 0x80);
+	if (s1[0] && !strcasecmp(s1, file))
+		return 1;
+	memcpy(blk + 0x19E, file, l);
+	return 0;
+}
+
 /* the two slot names of a block (each up to its NUL, at most 0x7F characters) */
 void ps2cap_slot_names(const u8 *blk, char n1[0x81], char n2[0x81])
 {

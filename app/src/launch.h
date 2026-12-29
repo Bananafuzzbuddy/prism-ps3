@@ -18,6 +18,7 @@ void launch_disarm(void);
 int  ne_launch_xmb(spawn_t *sp, char *why, int why_n);	/* Prism on non-BC consoles: quit, webMAN presses the disc (launch.c) */
 void launch_cancel(void);	/* drop a v0.3 start request that was never run */
 int  launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n);
+int  launch_own(int plat, const game_t *g);	/* 0.98 final5: asked before the mount: can a Circle still call this start off? */
 int  launch_mount(const char *path, char *why, int why_n);	/* 0.86: webMAN's /mount_ps3 of path (opl.c); 0 = mounted */
 
 /* v0.61: the PSP launcher a game starts with (USRDIR/psp_launcher.txt) */

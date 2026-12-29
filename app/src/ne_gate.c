@@ -22,8 +22,10 @@ int ne_route(int family, int installed, int kind, int where, const char **why)
 }
 
 /* 0.90: the netemu row (ne_gate.h). NONE: not usable (no Cobra, an unknown or missing netemu); ABSENT: "not in this version" */
-int ne_row(int cobra, int ne, int ship)
+int ne_row(int cobra, int ne, int ship, int hen)
 {
+	if (hen)
+		return NE_ROW_NONE;		/* 0.98: HEN answers like Cobra, but PS2 disc images do not start on it */
 	if (!cobra)
 		return NE_ROW_NONE;
 	if (ne == NE_INSTALLED)
@@ -40,4 +42,26 @@ const char *usb_ps2_note(int nonbc, int installed)
 	if (!nonbc)
 		return "to keep it, not to play from";	/* main.c refuses PS2 games from a USB drive there */
 	return installed ? "" : "to play it, install PS2 netemu";
+}
+
+/* 0.98: the same with HEN; hen = 0 is usb_ps2_note, byte for byte */
+const char *usb_ps2_note_hen(int nonbc, int installed, int hen)
+{
+	if (hen && nonbc)
+		return "to keep it, not to play from";
+	return usb_ps2_note(nonbc, installed);
+}
+
+/* 0.98: the netemu row's words in SETTINGS. On HEN nothing is offered there, so the row does not say Install */
+const char *ne_row_label(int row, int hen)
+{
+	if (hen)
+		return "PS2 netemu: needs a CFW";
+	return row == NE_ROW_REMOVE ? "PS2 netemu: Remove" : row == NE_ROW_UPDATE ? "PS2 netemu: Update"
+		: row == NE_ROW_ABSENT ? "PS2 netemu: not in this version" : "PS2 netemu: Install";
+}
+
+const char *ne_hen_why(void)
+{
+	return "PS2 disc images do not start on HEN: they need a CFW";
 }

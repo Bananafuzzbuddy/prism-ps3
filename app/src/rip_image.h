@@ -763,6 +763,15 @@ static int rip_ps_image(int plat, unsigned type, char *msg, int msg_n)
 		int hparts = 0;
 
 		d = RIP_HDD;
+		if (rip_have_id && id[0] && rip_have_id(id, have, sizeof have) == 0)
+		{
+			/* 0.98: the disc's own ID, read just now, matches a game already in the list (whatever its file name) */
+			logf_("disc copy: %s (ID %s) is already in the list: not copied, that one starts", have, id);
+			snprintf(rip_out, sizeof rip_out, "%s", have);
+			snprintf(msg, msg_n, "%s is on your storage already", title);
+			r = 0;
+			goto finish;
+		}
 		snprintf(have, sizeof have, "%s/%s/%s", devs[d].path, sub_on(d), dest_name);
 		if (ps2p_stat(have, &hsize, &hparts) == 0 && hsize == total)
 		{

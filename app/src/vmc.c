@@ -124,7 +124,9 @@ static u32 fat_entry(const card_t *c, u32 n)
 /* the clusters of a chain, cut to length; malloc'd */
 static u8 *chain(const card_t *c, u32 first, u32 length)
 {
-	u8 *out = (u8 *)malloc(length + c->cl);
+	/* a length the card itself cannot hold (a damaged entry): nothing is read. Within 1,024 bytes of 4 GB the sum below
+	 * wrapped, and the clusters were written behind a buffer of a few bytes (claude 32mb, 12-24) */
+	u8 *out = length > (u32)VMC_BODY(c) ? NULL : (u8 *)malloc(length + c->cl);
 	u32 got = 0, n = first, seen = 0;
 
 	if (!out)
@@ -303,8 +305,10 @@ static int load_ps2(card_t *c)
 	c->ppc = (int)le16(h + 0x2A);
 	if (c->page != 512 || c->ppc < 1 || c->ppc > 16)
 		return -2;
-	n = (int)(c->len / (c->page + 16));
-	c->spare = (c->len % (c->page + 16) == 0 && n % 1024 == 0) ? 16 : 0;
+	/* a true 32 MB card's file ends in the 512-byte mark (vmc.h): the card is the bytes before it. Without this the
+	 * file's length is no multiple of 528 and the card would be read as one without spare bytes: wrong, and silently */
+	n = (int)(VMC_BODY(c) / (c->page + 16));
+	c->spare = (VMC_BODY(c) % (c->page + 16) == 0 && n % 1024 == 0) ? 16 : 0;
 	c->cl = c->page * c->ppc;
 	c->alloc_offset = le32(h + 0x34);
 	c->alloc_end = le32(h + 0x38);
@@ -334,7 +338,8 @@ static int load_ps2(card_t *c)
 		c->free_kb = (int)((u64)nfree * c->cl / 1024);
 	}
 
-	for (i = 0; i < rootlen && c->n < MC_SAVES; i++)
+	c->more = 0;
+	for (i = 0; i < rootlen; i++)
 	{
 		const u8 *e = root + 512 * i;
 		u32 mode = le16(e), dlen = le32(e + 4), dfirst = le32(e + 0x10), j;
@@ -349,6 +354,11 @@ static int load_ps2(card_t *c)
 		name[32] = 0;
 		if (!(mode & 0x8000) || !(mode & 0x0020) || !name[0] || name[0] == '.')
 			continue;
+		if (c->n >= MC_SAVES)
+		{
+			c->more++;	/* counted, so the screen can say that not every save is shown */
+			continue;
+		}
 		s = &c->saves[c->n];
 		memset(s, 0, sizeof *s);
 		strcpy(s->dir, name);
@@ -390,7 +400,7 @@ static int load_ps2(card_t *c)
 			iconfile[32] = 0;
 		}
 		free(sys);
-		for (j = 0; ents && iconfile[0] && j < dlen; j++)
+		for (j = 0; ents && iconfile[0] && c->n < MC_ICONS && j < dlen; j++)
 		{
 			const u8 *f = ents + 512 * j;
 			char fn[33];
@@ -499,6 +509,46 @@ static int load_ps1(card_t *c)
 
 /* ------------------------------------------------------------------ */
 
+/* (vmc.h) the 512 bytes after a 32 MB card's own bytes */
+int vmc_mark32(const u8 *m, int *busy)
+{
+	int i;
+
+	if (memcmp(m, VMC_MARK_TEXT, 16) || m[0x10] != 0x00 || m[0x11] != 0x01 || m[0x12] || m[0x13])
+		return 0;
+	for (i = 0x18; i < VMC_MARK_LEN; i++)
+		if (m[i])
+			return 0;
+	if (busy)
+		*busy = m[0x14] || m[0x15] || m[0x16] || m[0x17];
+	return 1;
+}
+
+/* the mark of an open file of VMC_PS2_32_BYTES; the file is left at its start */
+static int mark_of(FILE *f, int *busy)
+{
+	u8 m[VMC_MARK_LEN];
+	int ok = fseek(f, VMC_PS2_32_CARD, SEEK_SET) == 0 && fread(m, 1, sizeof m, f) == sizeof m && vmc_mark32(m, busy);
+
+	fseek(f, 0, SEEK_SET);
+	return ok;
+}
+
+int vmc_file_is32(const char *path)
+{
+	FILE *f = fopen(path, "rb");
+	long len;
+	int ok;
+
+	if (!f)
+		return 0;
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	ok = len == VMC_PS2_32_BYTES && mark_of(f, NULL);
+	fclose(f);
+	return ok;
+}
+
 int vmc_load(card_t *c, const char *path)
 {
 	FILE *f;
@@ -518,7 +568,11 @@ int vmc_load(card_t *c, const char *path)
 	fseek(f, 0, SEEK_END);
 	c->len = ftell(f);
 	fseek(f, 0, SEEK_SET);
-	if (c->len <= 0 || c->len > 16 * 1024 * 1024)
+	/* over 16 MB only the true 32 MB card is read: a PS2 card file of exactly that size with the mark (checked
+	 * before the 34 MB are read). A four-part blob and a card without the mark stay refused, as before. */
+	if (c->len == VMC_PS2_32_BYTES && !c->ps1 && mark_of(f, &c->busy))
+		c->big = 1;
+	if (c->len <= 0 || (c->len > 16 * 1024 * 1024 && !c->big))
 	{
 		fclose(f);
 		return -2;
@@ -555,6 +609,9 @@ u8 *vmc_read_file(card_t *c, const save_t *s, const char *name, u32 *len)
 
 	if (c->ps1)
 		return NULL;
+	if (dlen > 256)	/* as the list does (load_ps2). Uncapped, a damaged count times 512 could wrap to a few entries and
+			 * the loop below then read far behind them (a session's sweep, 12-24) */
+		dlen = 256;
 	ents = dir_entries(c, (u32)s->first, dlen);
 	for (j = 0; ents && j < dlen; j++)
 	{
@@ -580,7 +637,7 @@ static int name_cmp_ci(const void *a, const void *b)
 static void unload(card_t *c)
 {
 	char path[sizeof c->path], name[sizeof c->name];
-	int ps1 = c->ps1, bank = c->bank, head = c->head;
+	int ps1 = c->ps1, bank = c->bank, head = c->head, size32 = c->size32;	/* (big and busy are read again with the card) */
 
 	if (!c->loaded && !c->raw)
 		return;
@@ -592,12 +649,24 @@ static void unload(card_t *c)
 	c->ps1 = ps1;
 	c->bank = bank;
 	c->head = head;
+	c->size32 = size32;
 }
 
 /* 0.97 test 2 (Bananafuzzbuddy 12-17: "every L1/R1 card switch shows the full reading screen, janky"): the cards read whole
  * are kept, up to VMC_KEEP (8.65 MB each; 0.96 held up to 8 whole). The one used longest ago goes first; a card
  * asked for now (pin) never goes. */
 static unsigned use_clock;
+
+static long held(void)
+{
+	long b = 0;
+	int i;
+
+	for (i = 0; i < n_cards; i++)
+		if (cards[i].loaded && cards[i].raw)
+			b += cards[i].len;
+	return b;
+}
 
 static int keep(int k, int pin1, int pin2)
 {
@@ -607,13 +676,14 @@ static int keep(int k, int pin1, int pin2)
 		return -1;
 	if (!cards[k].loaded)
 	{
-		int bank = cards[k].bank, head = cards[k].head;
+		int bank = cards[k].bank, head = cards[k].head, size32 = cards[k].size32;
 		char path[sizeof cards[k].path];
 
 		memcpy(path, cards[k].path, sizeof path);
 		got = vmc_load(&cards[k], path);	/* sets path, name, ps1 again */
 		cards[k].bank = bank;
 		cards[k].head = head;
+		cards[k].size32 = size32;
 		cards[k].loaded = 1;
 	}
 	else
@@ -621,7 +691,9 @@ static int keep(int k, int pin1, int pin2)
 	cards[k].used = ++use_clock;
 	for (i = 0; i < n_cards; i++)
 		n += cards[i].loaded;
-	while (n > VMC_KEEP)
+	/* a true 32 MB card is 34.6 MB in memory: the cards kept are also held to VMC_KEEP_BYTES (the card asked for
+	 * and the pinned ones always stay, whatever their size) */
+	while (n > VMC_KEEP || held() > VMC_KEEP_BYTES)
 	{
 		int old = -1;
 
@@ -643,9 +715,22 @@ int vmc_focus(int a, int b)
 	return keep(a, b, -1);
 }
 
+int vmc_listed32(int k)
+{
+	if (k < 0 || k >= n_cards)
+		return 0;
+	if (!cards[k].size32)
+		cards[k].size32 = !cards[k].ps1 && vmc_file_is32(cards[k].path) ? 1 : -1;
+	return cards[k].size32 > 0;
+}
+
 int vmc_prefetch(int k, int pin)
 {
 	if (k < 0 || k >= n_cards || cards[k].loaded)
+		return 0;
+	/* a true 32 MB card is read when it is switched to, never ahead: two of them either side of a third would not
+	 * fit VMC_KEEP_BYTES together and would be read and given back in turn, every frame */
+	if (vmc_listed32(k))
 		return 0;
 	keep(k, pin, -1);
 	if (pin >= 0 && pin < n_cards)

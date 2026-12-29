@@ -26,6 +26,9 @@
 #include "version.h"
 #include "usbps2.h"	/* 0.87: PS2 games on a USB drive (DVD, CD; exFAT) */
 #include "ps2parts.h"	/* 12-16 */
+#ifdef PRISM_CONFIG_APPLY
+#include "cfg_place.h"	/* 0.99: cfg_place_is_ours, for a copy */
+#endif
 
 extern u32 exc_writes, exc_errs;	/* exfat_card.c */
 
@@ -1171,19 +1174,50 @@ void scan_disc_and_shortcuts(void)
 }
 
 /* the files of a PS1 game or a PS3 .iso game (what delete would remove), for copy_game */
+static const char *gf_why = "";	/* 0.99: why the last game_files() gave none ("" when it gave some) */
+
 int game_files(int plat, const game_t *g, char (*out)[256], int max)
 {
 	char why[160];
-	int i, k = 0;
+	int i, k = 0, r;
 
+	gf_why = "";
 	if (g->exfat)
-		return 0;	/* v0.82: a game on an exFAT volume is not copied from there yet; 0.87: a PS2 game there is, by
-			 * rip.c's card copy (copy_card_ps2), never by its files: GameOS cannot open them */
-	if (plan(plat, g, why, sizeof why) || (plat == P_PS3 && g->kind == 3))
-		return 0;	/* PS1, PSP and PS3 .iso games: their files */
+	{
+		/* v0.82: GameOS cannot open a game on an exFAT volume, so it has no files to hand out. 0.87: a PS2 game there is
+		 * copied by rip.c's card copy (copy_card_ps2); 0.99: a PS1, PSP or PS3 image by copy_exfat_image. Both take
+		 * the game before this is asked; what still comes here is a game neither of them reads */
+		gf_why = "This game cannot be copied from an exFAT part";
+		return 0;
+	}
+	r = plan(plat, g, why, sizeof why);
+	if (r || (plat == P_PS3 && g->kind == 3))
+	{
+		/* PS1, PSP and PS3 .iso games: their files. 0.99: why there are none, in words for a copy (plan()'s own are
+		 * for a delete) */
+		if (r)
+			gf_why = r == -6 || r == -3 ? "It is not in a folder Prism copies games from" : r == -1 ? "That is not a game on a storage device"
+				: "Its file is not where the list has it";
+		return 0;
+	}
 	if (del_split)
 		snprintf(out[k++], 256, "%s", g->path);	/* 12-16: the parts are one item, by the whole's name (ps2parts.h) */
 	for (i = del_split; i < n_del && k < max; i++)
+	{
+#ifdef PRISM_CONFIG_APPLY
+		/* 0.99: a config Prism itself placed beside the image is not copied along: on the copy no record would name it,
+		 * so it would count as the player's own from then on and never be replaced (a delete still takes it) */
+		if (cfg_place_is_ours(del_list[i]))
+			continue;
+#endif
 		snprintf(out[k++], 256, "%s", del_list[i]);
+	}
+	if (!k)
+		gf_why = "Its file is not where the list has it";
 	return k;
+}
+
+const char *game_files_why(void)
+{
+	return gf_why;
 }

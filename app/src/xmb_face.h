@@ -49,6 +49,9 @@
 #define XMB_MISSING             1       /* size: path does not exist; other errors are negative */
 #define XMB_DEFAULT_DONE	"/dev_hdd0/game/PRSM00001/USRDIR/xmb_face_default_done.txt"
 #define XMB_LOG			"/dev_hdd0/tmp/prism_xmb_face.log"
+/* 0.98: the user's yes to the untested-system-software warning, kept for THAT vsh.self: its size as text, "3136560\n" */
+#define XMB_UNTESTED		"/dev_hdd0/game/PRSM00001/USRDIR/xmb_face_untested.txt"
+#define XMB_FW_OFF_LINE		"Prism face turned off: the system software is not the one it was turned on for. SETTINGS turns it on again."
 #define XMB_BEGIN		"# PRISM-XMB begin"
 #define XMB_END			"# PRISM-XMB end"
 #define XMB_SCRIPT_MAX		(256 * 1024)
@@ -117,6 +120,13 @@ void xmb_visit(const xmb_ops_t *o, xmb_view_t *v);
 int xmb_toggle(const xmb_ops_t *o, xmb_view_t *v, char *msg, int n);	/* XMB_ASK: ask first */
 int xmb_confirm(const xmb_ops_t *o, xmb_view_t *v, char *msg, int n);	/* the user said Yes to the On question */
 int xmb_default(const xmb_ops_t *o, int default_on, char *msg, int n);
+/* 0.98 (NEXT_UPDATE_LIST 10): once at Prism's start. mod39 has one XMB build's addresses compiled in and autoexec.bat
+ * loads it at every console start, so a face that is still on after other system software went in is taken out here:
+ * Off, as the row does it. known: this vsh.self is a firmware row the face's values are compiled in for (chk.fw_mods &
+ * FW_FACE). It stays on an unknown vsh.self only where the user said yes to the warning on THAT vsh.self (XMB_UNTESTED).
+ * 0 = left alone (msg ""), 1 = turned off (msg says so), < 0 = Off failed (msg is xmb_off's).
+ * This only helps once Prism runs: the module itself does not check the XMB it is loaded into yet. */
+int xmb_fw_check(const xmb_ops_t *o, int known, char *msg, int n);
 
 /* the text of autoexec.bat: with our block put at the end (-1: a begin line with no end line; -2: too big) / taken out
  * (*had = how many blocks were cut; -1 as above). out holds max bytes. */

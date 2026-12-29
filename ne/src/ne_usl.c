@@ -12,6 +12,8 @@
 #include "ne_usl.h"
 #include "ne_usbh.h"
 #include "ne_uhs.h"
+#include "ne_lat.h"
+#include "ne_fix.h"
 
 /* netemu's own constants: lis r3,7 ; ori r3,r3,0xa120 (0.5 s), 0x30d40 (0.2 s), 0x186a0 (0.1 s) right before the bl */
 static const u32 fixed[] = { 0x5b2cc, 0x5c458, 0x5da0c, 0x63e68, 0x67514, 0x67ab8, 0x74884, 0x7584c, 0x75878, 0x758a4,
@@ -101,6 +103,8 @@ u64 h_usleep(u64 us, u64 lr)
 	u64 cap = ~0ULL, got = us;
 
 	ne_uhs_tick();		/* ne68uhs: register-only, while the stick is ours on EHCI0 */
+	ne_fix_pass(lr);	/* ne79fix: with cfg fix=2 or 3 only: lines the emulated frame up with the TV, at the same two sites */
+	ne_lat_pass(lr);	/* ne78lat: with cfg lat= only: writes the list of events to the disk, at the same two sites */
 	ne_usbh_pass(lr);	/* 12-04: the PS2 USB port's frame pass, only at the HCD service's two sites (ne_usbh.c) */
 
 	for (i = 0; i < nsite; i++)

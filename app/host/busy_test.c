@@ -13,7 +13,12 @@
  *   main frame: no frame mixed from two threads, no mutex error (a wrong-thread unlock, a double lock);
  *   5. the ticker never draws a torn copy of the screen (titles alternate "AAA..." / "BBB..."); 6. the main
  *   thread gets the drawing back within 40 ms. Rounds of both kinds: a main frame between loading screens, and
- *   loading screens back to back (the start, a copy). */
+ *   loading screens back to back (the start, a copy).
+ * 0.98 final (12-23), the pad's watch during a mount (busy_watch_start / busy_watch_stop): 7. with no watch the ticker
+ *   never reads the pad; 8. a tap inside a watched wait is seen, with the last look's buttons; 9. a button held from
+ *   before the watch is not; 10. nothing is looked at while the drawing is not lent; 11. after the stop the ticker
+ *   reads the pad no more; 12. a second watch starts empty; 13. 200 rounds of start / loading screen / wait / stop /
+ *   the main thread's own looks: the pad is never read by two threads at once. */
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -24,7 +29,11 @@
 #include "gfx.h"
 #include "games.h"
 #include "screens.h"
+#include "pad.h"
 #include "busy.h"
+
+#define CIRCLE	0x20u
+#define CROSS	0x10u
 
 volatile int gx_lent;
 void (*gx_take_back)(void);
@@ -38,6 +47,30 @@ static int in_frame, mixed, torn;
 static volatile int ticker_frames;
 
 #define GX_TAKE()	do { if (gx_lent && gx_take_back) gx_take_back(); } while (0)
+
+/* 0.98 final: the pad stand-in (pad.c): what is down now, who asks, and whether two threads are ever inside at once */
+static volatile unsigned pad_now;
+static volatile int pad_in, pad_both, pad_ticker, pad_main, pad_unlent;
+
+unsigned pad_buttons(void)
+{
+	unsigned b;
+
+	if (__sync_add_and_fetch(&pad_in, 1) > 1)
+		__sync_add_and_fetch(&pad_both, 1);
+	if (pthread_equal(pthread_self(), main_t))
+		__sync_add_and_fetch(&pad_main, 1);
+	else
+	{
+		__sync_add_and_fetch(&pad_ticker, 1);
+		if (!gx_lent)
+			__sync_add_and_fetch(&pad_unlent, 1);	/* the ticker reads only inside its locked part, which needs the lend */
+	}
+	usleep(300);	/* room for a second thread to come in */
+	b = pad_now;
+	__sync_sub_and_fetch(&pad_in, 1);
+	return b;
+}
 
 static void touch(void)
 {
@@ -168,6 +201,9 @@ int main(void)
 	snprintf(ln, sizeof ln, "a 600 ms wait after a loading screen: the ticker drew %d frames (12 or more)", ticker_frames - before);
 	check(ticker_frames - before >= 12, ln);
 
+	snprintf(ln, sizeof ln, "no watch: the ticker read the pad %d times in that wait (0)", pad_ticker);
+	check(pad_ticker == 0, ln);
+
 	main_frame();
 	before = ticker_frames;
 	for (i = 0; i < 40; i++)
@@ -207,6 +243,81 @@ int main(void)
 	check(torn == 0, ln);
 	snprintf(ln, sizeof ln, "the drawing back to the main thread in at most %.1f ms (40)", worst);
 	check(worst <= 40.0, ln);
+	{
+		/* 0.98 final: the pad's watch */
+		unsigned was = 0xdead, looks = 0, seen;
+		int w, both0, pt;
+
+		main_frame();
+		pad_now = 0;
+		w = busy_watch_start(pad_buttons());
+		progress(&g, "STARTING", ta, 0.3f, "Mounting the game. Circle: cancel");
+		usleep(150000);
+		pad_now = CIRCLE;	/* a tap of 100 ms inside the mount */
+		usleep(100000);
+		pad_now = 0;
+		usleep(150000);
+		seen = busy_watch_stop(&was, &looks);
+		snprintf(ln, sizeof ln, "a watched 400 ms wait with a 100 ms Circle tap: watch %d, seen %04x (Circle), last look %04x (0), %u looks (10 or more)", w, seen, was, looks);
+		check(w == 1 && seen == CIRCLE && was == 0 && looks >= 10, ln);
+		pt = pad_ticker;
+		progress(&g, "STARTING", ta, 0.5f, "Circle: cancel");
+		usleep(200000);
+		snprintf(ln, sizeof ln, "after the stop, 200 ms of a lent screen: the ticker read the pad %d times more (0)", pad_ticker - pt);
+		check(pad_ticker == pt, ln);
+
+		main_frame();
+		pad_now = CIRCLE | CROSS;	/* Circle held from the list, X from the start */
+		busy_watch_start(pad_buttons());
+		progress(&g, "STARTING", ta, 0.3f, "x");
+		usleep(150000);
+		pad_now = CIRCLE;	/* X let go, Circle still held */
+		usleep(150000);
+		seen = busy_watch_stop(&was, &looks);
+		snprintf(ln, sizeof ln, "Circle held from before the watch, X let go in it: seen %04x (0), last look %04x (Circle), %u looks", seen, was, looks);
+		check(seen == 0 && was == CIRCLE && looks >= 5, ln);
+
+		main_frame();
+		pad_now = 0;
+		busy_watch_start(pad_buttons());
+		pad_now = CIRCLE;	/* the drawing is NOT lent: the main thread is not waiting, so nobody watches */
+		usleep(120000);
+		pad_now = 0;
+		seen = busy_watch_stop(&was, &looks);
+		snprintf(ln, sizeof ln, "a watch with the drawing not lent: %u looks (0), seen %04x (0), last look %04x (0, as given)", looks, seen, was);
+		check(looks == 0 && seen == 0 && was == 0, ln);
+
+		pad_now = 0;
+		busy_watch_start(pad_buttons());
+		progress(&g, "STARTING", ta, 0.3f, "x");
+		usleep(100000);
+		seen = busy_watch_stop(&was, &looks);
+		snprintf(ln, sizeof ln, "a second watch after one that saw Circle, nothing pressed: seen %04x (0), %u looks", seen, looks);
+		check(seen == 0 && looks >= 3, ln);
+
+		both0 = pad_both;
+		for (k = 0; k < 200; k++)
+		{
+			pad_now = (k & 1) ? CIRCLE : 0;
+			busy_watch_start(pad_buttons());
+			progress(&g, "STARTING", (k & 1) ? tb_ : ta, 0.3f, "x");
+			usleep((useconds_t)(rand() % 40000));
+			busy_watch_stop(&was, &looks);
+			for (i = 0; i < 3; i++)
+				pad_buttons();	/* the Circle window's looks: the main thread again, at once */
+			progress(&g, "STARTING", ta, 0.5f, "Circle: cancel");	/* lent again, the watch over */
+			pad_buttons();
+			usleep(3000);
+			pad_buttons();
+		}
+		main_frame();
+		snprintf(ln, sizeof ln, "200 rounds of watch / stop / the main thread's looks: the pad read by two threads at once %d times (0)", pad_both - both0);
+		check(pad_both == both0, ln);
+		snprintf(ln, sizeof ln, "the ticker read the pad with the drawing not lent %d times (0); reads: ticker %d, main %d", pad_unlent, pad_ticker, pad_main);
+		check(pad_unlent == 0 && pad_ticker > 200, ln);
+		snprintf(ln, sizeof ln, "with the watch: frames mixed %d (0), mutex refusals %d (0), torn %d (0)", mixed, shim_mutex_errors, torn);
+		check(mixed == 0 && shim_mutex_errors == 0 && torn == 0, ln);
+	}
 	printf("---- %s\n", fails ? "FAILED" : "all passed");
 	return fails ? 1 : 0;
 }

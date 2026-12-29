@@ -32,6 +32,9 @@ int  ps2cap_send_opl(const unsigned char *ctl);
 /* 0.97 test (the 32 MB card): the card for slot 1 of the next start ("" = the XMB's); applied by each send after the
  * block's checks (ps2cap_core.c ps2cap_card_put); say = the caller's log. And the slot names of the XMB capture (-1 none) */
 void ps2cap_card_set(const char *file);
+/* 0.99 (card2.h): slot 2 of the next start: C2_XMB as the XMB set it, C2_EMPTY no card, C2_FILE file. Applied by
+ * ps2cap_card_apply after slot 1 */
+void ps2cap_card2_set(int mode, const char *file);
 const char *ps2cap_card_get(void);
 int  ps2cap_card_apply(u8 *blk, const char *who, void (*say)(const char *fmt, ...));
 int  ps2cap_xmb_slots(char n1[0x81], char n2[0x81]);

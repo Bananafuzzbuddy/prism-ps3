@@ -26,6 +26,15 @@ PLANTS = [
      "		if (!gx_lent)\n			continue;"),
     ("the screen copied without taking the drawing back", "	take_back();\n	if (!ok)\n		return;\n	s_has_game",
      "	if (!ok)\n		return;\n	s_has_game"),
+    # 0.98 final (12-23): the pad's watch during a mount
+    ("the watch is read out without taking the drawing back", "	take_back();\n	w_on = 0;", "	w_on = 0;"),
+    ("the watch stays on after the stop", "	take_back();\n	w_on = 0;", "	take_back();"),
+    ("the ticker reads the pad before it has the mutex", "		usleep(16000);\n		if (!gx_lent || sysMutexTryLock(mx) != 0)\n			continue;\n		if (w_on)\n		{\n			cancel_watch_step(&w_was, &w_seen, pad_buttons());	/* 0.98 final: under the mutex, see w_on */\n			w_looks++;\n		}\n",
+     "		usleep(16000);\n		if (w_on)\n		{\n			cancel_watch_step(&w_was, &w_seen, pad_buttons());\n			w_looks++;\n		}\n		if (!gx_lent || sysMutexTryLock(mx) != 0)\n			continue;\n"),
+    ("the watch starts with nothing down", "	w_was = was;\n	w_seen = 0;", "	w_was = 0;\n	w_seen = 0;"),
+    ("what an earlier watch saw is kept", "	w_was = was;\n	w_seen = 0;", "	w_was = was;"),
+    ("the ticker never looks", "		if (w_on)\n		{", "		if (w_on && !ok)\n		{"),
+    ("the last look's buttons are not given back", "	if (was)\n		*was = w_was;", "	(void)was;"),
     ("the main thread's lock released at start", "	if (sysMutexLock(mx, 0) != 0)\n	{\n		sysMutexDestroy(mx);\n		return -3;\n	}", ""),
 ]
 
@@ -34,6 +43,8 @@ def build(code):
     shutil.rmtree(W, ignore_errors=True)
     shutil.copytree(os.path.join(HERE, "busy_shim"), W)
     shutil.copy(os.path.join(SRC, "busy.h"), W)
+    shutil.copy(os.path.join(SRC, "pad.h"), W)		# 0.98 final: the watch reads the pad (the test's own pad_buttons)
+    shutil.copy(os.path.join(SRC, "cancel_win.h"), W)
     shutil.copy(os.path.join(HERE, "busy_test.c"), W)
     assert code.count(MFTB) == 1, "busy.c's mftb line is not there exactly once"
     code = code.replace(MFTB, HOST_TB).replace("#include <stdint.h>", "#include <stdint.h>\n#include <time.h>", 1)

@@ -20,13 +20,17 @@
 #include "ne_limg.h"
 #include "ne_dev9.h"
 #include "ne_cht.h"
+#include "ne_cheat.h"
 #include "ne_usl.h"
+#include "ne_lat.h"
+#include "ne_fix.h"
 #include "ne_usbh.h"
 #include "ne_padps.h"
 #include "ne_ns.h"
 #include "ne_tcp.h"
 #include "ne_hcprobe.h"
 #include "ne_uhs.h"
+#include "ne_dnsr.h"
 
 #define CFG_FILE	"/tmp/prism_ne.cfg"
 #define COBRA_CFG	"/tmp/cfg.bin"
@@ -48,7 +52,9 @@ static struct
 	int cht, scan;		/* ne16: cht=0 skips the patch file; scan=1 looks for strings in EE memory (diag) */
 	char id[16];		/* the serial that picks the .cht section, when the disc's own is not readable */
 	char peek[64];		/* EE addresses whose words the live line shows (diag), e.g. 1322414,36b1e8 */
-} cfg = { 0, "", "", -1, 8000, 16, 0, 0, 0xC0A80002u, 3000, NE_UDP_PORT, 0, 0, 1, 0, "", "" };   /* ip: a placeholder (192.168.0.2); cfg ip= sets the real one */
+	int cheats;		/* ne65cht: 1 = run the user's cheats (ne_cheat.c) */
+	int video;		/* ne77vo: the picture size for the TV, 0 as before (ne_vout.c) */
+} cfg = { 0, "", "", -1, 8000, 16, 0, 0, 0xC0A80002u, 3000, NE_UDP_PORT, 0, 0, 1, 0, "", "", 0 };   /* ip: a placeholder (192.168.0.2); cfg ip= sets the real one */
 
 static int cfg_padps = 1;	/* netemu_pad: the PS-button fix is ON by default since ne58pad; padps=0 turns it off */
 static char cobra_iso[0x700], cobra_mnt[0x100];	/* Cobra's /tmp/cfg.bin: the mounted path (at 1), the mount mark (0x702) */
@@ -227,6 +233,14 @@ static void cfg_line(char *k, char *v)
 		ne_net_wifiprobe = to_int(v);	/* ne49: read-only eurus command probe (ne_net.c) */
 	else if (!strcmp(k, "cht"))
 		cfg.cht = to_int(v);
+	else if (!strcmp(k, "cheats"))
+		cfg.cheats = to_int(v);
+	else if (!strcmp(k, "lat"))
+		NE_LAT->want = (u32)to_int(v);
+	else if (!strcmp(k, "fix"))
+		NE_FIX->want = (u32)to_int(v);
+	else if (!strcmp(k, "video"))
+		cfg.video = to_int(v);
 	else if (!strcmp(k, "scan"))
 		cfg.scan = to_int(v);
 	else if (!strcmp(k, "usbhs"))
@@ -239,6 +253,8 @@ static void cfg_line(char *k, char *v)
 		strcpy(cfg.id, v);
 	else if (!strcmp(k, "peek") && strlen(v) < sizeof(cfg.peek))
 		strcpy(cfg.peek, v);
+	else if (ne_dnsr_cfg(k, v))
+		;
 	else if (ne_ns_cfg(k, v))
 		;
 	else if (!strcmp(k, "dma"))
@@ -733,6 +749,8 @@ static void setup(char *path)
 		lr_log_flush();
 		return;
 	}
+	/* ne77vo: only here is it certain that the cfg is for the game being started. Before the USB wait, so that the TV changes its mode once, early */
+	NE_CARD_LOG->vout = cfg.video >= 1 && cfg.video <= 4 ? cfg.video : 0;
 	/* ne18 mode net: an HDD game Prism started with online on. The adapter came up at init; USB is never
 	 * touched; the patches come from the serial Prism wrote (id=), since the disc is Cobra's, not ours. */
 	if (cfg.mode == 3)
@@ -742,6 +760,10 @@ static void setup(char *path)
 		strcpy(nserial, cfg.id);
 		if (cfg.cht)
 			ne_cht_load(nserial, cfg.peek, cfg.scan);
+		if (cfg.cheats)
+			ne_cheat_load(nserial);
+		ne_fix_setup();
+		ne_lat_setup();
 		lr_log("ne: setup done (mode net), init +%u ms\n", ms_since(t_init));
 		lr_log_flush();
 		return;
@@ -783,7 +805,7 @@ static void setup(char *path)
 	}
 	else if (cfg.mode == 2)
 		lr_log("ne: FAIL (%d): the carrier title plays instead\n", r);
-	if (cfg.cht)
+	if (cfg.cht || cfg.cheats)
 	{
 		static char serial[16];
 
@@ -791,10 +813,15 @@ static void setup(char *path)
 			strcpy(serial, cfg.id);
 		else if (r == 0 && usb_size)
 			disc_serial(serial, sizeof(serial));
-		ne_cht_load(serial, cfg.peek, cfg.scan);
+		if (cfg.cht)
+			ne_cht_load(serial, cfg.peek, cfg.scan);
+		if (cfg.cheats)
+			ne_cheat_load(serial);
 	}
 	ne_usl_report("at setup");
 	ne_usbh_report("at setup");
+	ne_fix_setup();
+	ne_lat_setup();
 	lr_log("ne: setup done, init +%u ms (netemu's SYS gives the disc ~26.9 s with NE's patch, 10 s stock)\n",
 		ms_since(t_init));
 	lr_log_flush();
@@ -926,6 +953,44 @@ static void pads_report(void)
 	lr_log_flush();
 }
 
+/* ne75mc: the memory cards (ne_card.c leaves its numbers in NE_CARD_LOG): a line when a card was loaded or its upper part saved, at most 60 */
+static void ne_card_report(void)
+{
+	volatile ne_card_log *l = NE_CARD_LOG;
+	u32 s;
+
+	for (s = 0; s < 2; s++)
+	{
+		volatile ne_card_stat *c = &l->card[s];
+		u32 n = c->loads + c->saves + c->fails;
+
+		if (n == c->logged || l->lines >= 60)
+			continue;
+		c->logged = n;
+		l->lines++;
+		if (c->kind == 2)
+			lr_log("card %u: 32 MB, upper part read in %u ms; %u saves, %u upper blocks, last %u ms, %u failed\n", s + 1, c->load_ms, c->saves,
+			       c->blocks, c->save_ms, c->fails);
+		else
+			lr_log("card %u: %s\n", s + 1, c->kind == 3 ? "32 MB, upper part NOT readable, slot left empty" : "8 MB");
+		lr_log_flush();
+	}
+}
+
+/* ne77vo: the picture size for the TV (ne_vout.c): one line once the display thread has used the choice, or could not */
+static void ne_video_report(void)
+{
+	static const char name[4][8] = { "native", "720p", "1080i", "1080p" };
+	volatile ne_card_log *l = NE_CARD_LOG;
+
+	if (l->vseen != 2)
+		return;
+	l->vseen = 3;
+	lr_log("video: %s wanted, sent %ux%u (mode %u), the PS3 allows %x\n", name[(l->vout - 1) & 3], *(volatile u32 *)0xB28B10ULL, *(volatile u32 *)0xB28B14ULL,
+	       *(volatile u32 *)0x306F38CULL, *(volatile u32 *)0xB4611CULL);		/* the mode is a number of 8 bytes at 0x306F388 */
+	lr_log_flush();
+}
+
 int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 {
 	u8 *buf = bufp;
@@ -936,6 +1001,9 @@ int h_cdvd_read(int fd, u64 lba, void *bufp, u64 size)
 	ne_dev9_arm();
 	ne_cht_report();
 	pads_report();
+	ne_card_report();
+	ne_video_report();
+	ne_cheat_report();
 	ne_dev9_poll();
 	if (!usb_on)
 		return cobra_cdvd_read(fd, lba, bufp, size);
@@ -1088,6 +1156,7 @@ int ne_mod_init(const ne_ldr_info *info)
 		if (cfg_padps)
 			ne_padps_init();
 		pads_report();	/* ne65bt: the loader may have run the pad registration before this module was loaded */
+		ne_card_report();	/* ne75mc: the cards may have been loaded before this module was */
 		if (!have_cfg || !cfg.mode)
 			return 0;	/* loaded, but asked for nothing: every hook goes to Cobra */
 	}
@@ -1118,6 +1187,7 @@ int ne_mod_init(const ne_ldr_info *info)
 		info->ldr_version, (unsigned long)info->tries, cfg.mode, cfg.iso, cfg.carrier, cfg.lun, ne_tuning.cmd_blocks,
 		ne_tuning.depth, ne_tuning.queue_csw, ne_poll_us);
 	ns_want = ne_ns_cfg_check(cfg.mode == 2);	/* ne66ns: after the carrier check; one log line when keys were given and it stays off */
+	NE_LAT->taken = ns_want;	/* ne78lat: its list and the network client use the same memory */
 	boot_copy();	/* ne19: only Prism's own launches reach here (the carrier check above) */
 	/* 11-30: the first console run powered off with an all-zero log, and this function's only flush was at its end.
 	 * Flushing here, before anything touches the network or USB, makes one line on the HDD prove that the SELF,
@@ -1142,6 +1212,7 @@ int ne_mod_init(const ne_ldr_info *info)
 
 			lr_log("ne: rx start -> %d, adapter -> %d\n", ri, ri ? -9 : ne_dev9_install(ne_net.mac));
 			lr_log("dev9: timer 13 from MECHA -> %d (1 armed, -2 not on thread 0)\n", ne_dev9_arm());
+			ne_dnsr_start();
 		}
 		if (ns_want)
 			ns_want = ne_ns_start();

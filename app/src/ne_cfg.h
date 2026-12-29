@@ -23,6 +23,15 @@ typedef struct
 				   Set: served from ps3netsrv through NE_CARRIER: mode=iso, no iso= and no wait= (no USB device) */
 	int usbhs;		/* 0.97 test 13 (lr/netemu_usbhs/uhs1/SHIP_PLAN.md): Settings' "PS2 USB 2.0 speed": usbhs=2, for a usb
 				   game ONLY (Bananafuzzbuddy's G8 rule); an HDD or network game never gets it */
+	int video;		/* 0.99 (vidset_core.h): the picture size, video=1..4 (native, 720p, 1080i, 1080p), for every kind of start.
+				   0 (auto) or anything out of range: no line, the module does as before. A module without it ignores the line */
+	int cheats;		/* 0.99 (the patch apply path): 1 = /dev_hdd0/tmp/prism_cheats.cht holds THIS start's cheats (written whole and
+				   read back just before): cheats=1, the line before video=. Anything else: no line, and the module reads no
+				   cheats file at all (its cfg.cheats stays 0), so a file left by another start is never read.
+				   Behind video, so the older initialisers stay valid; in the FILE the last line is still video= */
+	int fix;		/* 0.99 test 7 (lagfix_core.h): 3 = less input delay: fix=3, the line between cheats= and video=. Anything
+				   else: no line, the module does as before. A module without it ignores the line.
+				   The LAST field, so the older initialisers stay valid */
 } ne_launch_t;
 
 /* The cfg text for one start into out (NUL-terminated). Returns its length (0.94: every start gets a cfg;

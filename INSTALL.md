@@ -26,7 +26,8 @@ Read `TERMS.md` (in the download: `0 - READ FIRST - TERMS.txt`) before you insta
    PS2 mini golf game that comes with it, into `PS2ISO` on the internal drive: under 2 MB, once.)
 6. The first start shows the terms of use. Read them. After three seconds X means "I agree"; Circle
    quits.
-7. Open Settings (the last tile). Under THIS CONSOLE, check that webMAN MOD says "answering". If it
+7. Open Settings: press Up on the home screen and choose the last of the four icons at the top (the gear).
+   Under THIS CONSOLE, check that webMAN MOD says "answering". If it
    says Auto-Play is on, choose "Turn webMAN's Auto-Play off" on the same screen.
 8. For PS2 games from the SD card: in Settings choose "Set up PS2 play", then "Set up". Quit Prism
    (Circle on its home screen) and start it again. Settings must now say "Ready".
@@ -43,8 +44,10 @@ Read `TERMS.md` (in the download: `0 - READ FIRST - TERMS.txt`) before you insta
 This is for PS3 models that can't play PS2 discs natively (CECHG and every later model: the ones that use the PS3's
 software PS2 emulator, "netemu"). Prism patches **your console's own netemu** so that PS2 games start from Prism's
 list, from the internal drive or a USB drive, with USB headsets (game sound and microphone), USB keyboards and mice in
-the games that support them, through a USB hub too, and online. This needs your own scetool keys on a USB stick, only
-during the Install. Prism never ships a netemu and never copies your keys. It has been tested on one console, a
+the games that support them, through a USB hub too, and online. This needs your own scetool keys on a USB stick for
+the Install. After an Install or Update that worked, Prism keeps a copy of the two key files on the console's hard
+disk, so later updates need no stick: you can say no, and Remove deletes the copy (see "Keeping the keys" below).
+Prism never ships a netemu and never writes your keys to a log. It has been tested on one console, a
 CECH-20xx slim.
 
 You need **Evilnat 4.93** custom firmware with Cobra, and webMAN. The netemu patch fits that firmware's netemu only:
@@ -68,20 +71,34 @@ checks every write, but don't turn the PS3 off while it writes. You use it at yo
    PRISM_KEYS\keys
    PRISM_KEYS\ldr_curves
    ```
-Prism reads these only during the Install (and an Update). It never copies them anywhere and never writes them to a
-log.
+Prism reads these during the Install (and an Update) and never writes them to a log. After an Install or Update that
+worked it keeps a copy of both files on the console's hard disk: see "Keeping the keys" below.
 
 ### Step 2: patch the netemu
-1. Plug in the keys stick, in any USB port.
-2. Open Prism, go to **Settings** > **PS2 netemu: Install**, and choose **Install**.
+1. Plug in the keys stick, in any USB port. (No stick is needed if this console has keys kept by an earlier Install
+   or Update with Prism 0.99 or later: the box then says "Keys: kept on this console".)
+2. Open Prism, go to **Settings** (press Up on the home screen, then choose the gear icon) > **PS2 netemu: Install**,
+   and choose **Install**. The box has a line about the keys, "Keys: PRISM_KEYS stick, then kept here (Triangle: no)":
+   press **Triangle** there first if you do not want them kept.
    If an older Prism installed its netemu, the row says **PS2 netemu: Update** instead (PS2 games wait until it's
    done): choose it and then **Update**. Prism puts the original back and patches it again with this version.
 3. Wait for the message. It can take a while: it decrypts, patches and re-signs about 13 MB.
    **Don't turn the PS3 off during this step.**
-4. If it worked, the message is "PS2 netemu installed. Remove (the same row) puts the original back".
+4. If it worked, the message starts with "PS2 netemu installed" and says whether the keys are kept on this console.
    If it ends with "Nothing changed", nothing was written. Its log is `/dev_hdd0/tmp/prism_ne_install.log` (it
    contains no keys).
 5. Take the keys stick out.
+
+### Keeping the keys (new in 0.99)
+- After an Install or Update that worked, Prism keeps `keys` and `ldr_curves` on the console's hard disk, in
+  `/dev_hdd0/prism_backup/keys`. The next Update then needs no stick.
+- A keys stick in a USB port is always used first.
+- To not keep them: press **Triangle** in the Install or Update box before you choose Install or Update. If keys are
+  already kept, Triangle there makes Prism use them once more and delete them afterwards.
+- **PS2 netemu: Remove** deletes the kept keys too. Triangle in the Remove box deletes only the kept keys and writes
+  nothing to flash.
+- The kept copy can be read by anything that reads the console's hard disk (FTP, a file manager, other homebrew). It
+  stays if you delete Prism from the XMB: delete the keys first, as above, if you do not want that.
 
 ### Step 3: the game's network setting (once per memory card, for online games)
 PS2 games keep their network settings in one save on the memory card, called **Your Network Configuration**.
@@ -95,8 +112,8 @@ Prism edits that save but can't create it from nothing, so make it once with the
    slot 1, then quit the game.
 
 Then set its DNS in Prism:
-1. In Prism, open **Memory Card**, choose the card, press **X** on **Your Network Configuration**, and choose
-   **Network settings**.
+1. In Prism, open **Memory Cards** (press Up on the home screen, then choose the memory card icon), choose the card,
+   press **X** on **Your Network Configuration**, and choose **Network settings**.
 2. Pick the setting, go to **DNS**, and press left/right until it shows the server for your game:
    - **SaveMGO (107.161.80.126)** for Metal Gear Online.
    - **NetworkMemories (193.70.35.100)** for Call of Duty 3 and the other games they host.
@@ -111,8 +128,9 @@ Good to know:
 ### Step 4: play
 1. Plug in what the game uses: a USB headset, keyboard or mouse, straight in or through a USB hub. With a USB keyboard
    plugged in, game audio can lag a bit more: unplug it if the game doesn't need it.
-2. For online: in Prism's **Settings**, make sure **PS2 online** is **on** (the row reads "PS2 online: on"). If it's
-   off, the game says the network adapter is not connected.
+2. For online: on Prism's **NETWORK** page (press Up on the home screen, then choose the first icon), make sure
+   **PS2 online** is **on** (the row reads "PS2 online: on"). If it's off, the game says the network adapter is not
+   connected.
 3. Start the game from **Prism's game list** and, online, choose your setting in its network menu.
 4. **Call of Duty 3:** make an account on the NetworkMemories website first, then log in with it in the game.
 5. **MGO:** use **Disc 2**, the online disc. **Join** an existing game. If hosting says "Cannot create game", that's
@@ -125,8 +143,9 @@ Good to know:
 ### To undo it
 - **The netemu:** Prism > **Settings** > **PS2 netemu: Remove**, then **Remove** at "Put the original netemu back?",
   puts your original netemu back from the copy Prism kept on the hard drive
-  (`/dev_hdd0/prism_backup/ps2_netemu.self`: don't delete it). Remove doesn't need the keys stick. The message is
-  "The original netemu is back".
+  (`/dev_hdd0/prism_backup/ps2_netemu.self`: don't delete it). Remove doesn't need the keys stick. The message
+  starts with "The original netemu is back". Remove also deletes the keys kept on this console, and the message
+  says so.
 - **A memory card:** before every write, Prism keeps the card as it was in `/dev_hdd0/tmp/prism_vmc_bak/`.
   `<card>.VM2.orig` is the card before Prism first changed it, and `<card>.VM2.last` is the card before the most
   recent change.
@@ -167,7 +186,7 @@ Square.
 ## Removing Prism
 
 In Settings choose "Remove the PS2 setup" if it is set up, and "PS2 netemu: Remove" if the PS2 netemu is installed
-(otherwise the patched netemu stays in flash). Then delete Prism in the Game column
+(otherwise the patched netemu stays in flash, and the kept keys stay on the hard disk). Then delete Prism in the Game column
 (Triangle, Delete). Your games, copies and memory cards stay where they are.
 
 ## Support

@@ -1,13 +1,14 @@
 # Network games: play PS2 games from your PC or NAS (ps3netsrv)
 
-New in Prism 0.97, **experimental**: tested on one PS3 slim (CECH-20xx) with Tiny Tees and SOCOM II, which also played online.
+Since Prism 0.97, **experimental**: tested on one PS3 slim (CECH-20xx) with Tiny Tees and SOCOM II, which also played online. Those
+tests were made with 0.97. No network game has been started with a 0.99 build.
 
 Prism can play PS2 games that sit on a PC or NAS on your home network. The game **streams** the whole time it runs: nothing is copied to
 the PS3's hard drive.
 
 ## What you need
 - A PS3 without PS2 hardware that plays PS2 games through Prism's netemu (Settings, PS2 netemu: installed). On the backwards-compatible
-  models, Settings says Network games are not available.
+  models, Prism says that network games play under netemu only.
 - **An Ethernet cable** from the PS3 to your router or switch. Network games do not work over Wi-Fi yet.
 - A PC or NAS on the same home network, running **ps3netsrv**.
 - Your PS2 games as `.iso` (or `.bin`) files.
@@ -43,7 +44,13 @@ While a network game runs, the streaming module needs its own address on your ne
 - Choose one outside your router's DHCP range, for example `192.168.1.242` if DHCP hands out `.2`-`.200`. Or reserve one in the router.
 
 ## 5. Tell Prism where the server is
-Create a text file **`netgames.txt`** in `/dev_hdd0/game/PRSM00001/USRDIR/` (by FTP, for example) with exactly these two lines:
+**On the console (new in 0.99):** open Prism's **NETWORK** page (press Up on the home screen, then choose the first icon), go to the
+**Network games** row and press **Triangle**. The sheet "Network games addresses" opens: set **Server** (the PC or NAS running ps3netsrv),
+**Port** (38008 unless you changed it) and **Streaming address** (the free address from step 4), then choose **Save**. Save refuses an
+address that is not a valid one, a streaming address that is the same as the server's, the PS3's own address, and addresses ending in
+.0 or .255. **Test the server** says how many PS2 games it found, or what is wrong. If there was a `netgames.txt`, the old one is kept as `netgames.txt.bak`.
+
+**Or with a file, as before:** create a text file **`netgames.txt`** in `/dev_hdd0/game/PRSM00001/USRDIR/` (by FTP, for example) with exactly these two lines:
 ```
 server=192.168.1.50:38008
 nsip=192.168.1.242
@@ -52,7 +59,7 @@ nsip=192.168.1.242
 - `nsip=` is the free address from step 4.
 - Lines starting with `#` are comments. Any other line, or a value longer than 39 characters, makes Prism refuse the file.
 
-Then open Prism **Settings**. The **Network games** row shows your server, for example
+Then look at Prism's **NETWORK** page. The **Network games** row shows your server, for example
 `Network games: 192.168.1.50:38008 (X: test)`. Press **X**: Prism connects and says how many PS2 games it found, or what is wrong.
 ("not set up" = no netgames.txt; "netgames.txt cannot be used" = a bad line.)
 
@@ -69,7 +76,7 @@ games work when the game's own online setup works from your console.
 | You see | Likely cause |
 |---|---|
 | "the server did not answer (is ps3netsrv running, and allowed through the PC's firewall?)" | ps3netsrv not running, the firewall blocks it, a wrong `server=` address or port, or the whitelist leaves out the PS3 |
-| "Network games need a cable for now" | the PS3 is on Wi-Fi |
+| "Network games need a cable for now: the PS3 is on Wi-Fi" | the PS3 is on Wi-Fi. Plug in an Ethernet cable |
 | "must not be the PS3's own" | `nsip=` is the PS3's own address: pick a free one (step 4) |
 | "must be on the PS3's own network" | `server=` or `nsip=` is on another network (different first three numbers) |
 | DNAS error -612 in an online game | the `nsip=` address is in use by another device: pick another free one |

@@ -1,3 +1,4 @@
+# btfix rel_fw (0.98): + cellFsRead for fw_row.bin, after the own six.
 # btfixb: the skeleton's own six first (plugin.h PLUGIN_OWN_IMPORTS), then "what is running" and the Bluetooth interface.
 stdc 0x1
   strlen
@@ -8,6 +9,7 @@ sys_fs 0x9
   cellFsOpen
   cellFsWrite
   cellFsClose
+  cellFsRead
 vshmain 0x1
   GetCurrentRunningMode=0xEB757101
 xsetting 0x1

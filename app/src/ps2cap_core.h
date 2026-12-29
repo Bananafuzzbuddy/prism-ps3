@@ -62,5 +62,7 @@ void ps2cap_reset(u8 *blk, u64 now_s);
 void ps2cap_rows(const u8 *blk, u8 rows[PS2CAP_ROWS][32]);
 /* 0.97 test: slot 1's card name to file (-1 refused; 1 = slot 2 held the same card and was emptied; else 0) */
 int  ps2cap_card_put(u8 *blk, const char *file);
+/* 0.99 (card2.h): slot 2's, after slot 1 is settled (NULL or "": emptied, 0; -1 refused; 1 = slot 1's own card, slot 2 emptied; else 0) */
+int  ps2cap_card2_put(u8 *blk, const char *file);
 void ps2cap_slot_names(const u8 *blk, char n1[0x81], char n2[0x81]);
 #endif

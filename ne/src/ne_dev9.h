@@ -14,12 +14,19 @@
  * 0x31FB100 (where ne65cht's cheat state starts in that line). Zeroed by the boot clear like all of XBUF. */
 #define NE_HCP_BASE		0x31FB040ULL
 #define NE_HCP_END		0x31FB100ULL
+/* ne73cht (12-20): ne65cht's user-cheat state (ne_cheat.c), from the HCP snapshot's end to the Wi-Fi buffers */
+#define NE_CHEAT_BASE		NE_HCP_END
+#define NE_CHEAT_END		NE_WL_BASE
 /* W7 (12-15): the Wi-Fi driver's buffers (ne_wl.c) take the patch table's unused tail (it uses 45 KB) */
 #define NE_WL_BASE		0x31FB800ULL
 #define NE_WL_END		NE_XBUF_END
 /* 12-04: the PS2 USB port's state (ne_usbh.c: OHCI + headset + mic ring, ~19 KB) takes XBUF's middle 64 KB; the module's
  * own .bss had ~4.6 KB left before NE_DATA_END. The adapter's state must end below it (asserted in ne_dev9.c). */
 #define NE_USBH_BASE		0x31E0000ULL
+/* L2 (dns=, ne_dnsr.c): its state (the server, the question map, the counts) in the 528 bytes between the adapter's state
+ * (65008 bytes, 12-21) and the USB port's: the module's .bss is full. Zeroed by the boot clear like all of XBUF. */
+#define NE_DNSR_BASE		0x31DFE00ULL
+#define NE_DNSR_END		NE_USBH_BASE
 #define NE_USBH_END		NE_UHS_BASE
 /* ne68uhs (usbhs step 2): our EHCI0 controller page (QHs, qTDs, small buffer, state), page-aligned, mapped for UHC0's
  * device. The USB-port state above is 60096 bytes (12-18) and ends at 0x31EEAC0; its own assert keeps it below. */

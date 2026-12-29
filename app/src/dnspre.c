@@ -20,8 +20,37 @@ static const dp_preset dp_builtin[] = {
 };
 #define DP_NBUILTIN	(int)(sizeof dp_builtin / sizeof dp_builtin[0])
 
+/* 0.98 L3: the built-in game lines (W1 research 12-20/21). Two sources unless marked "one source". Area 51 is not here. */
+static const dp_game dp_builtin_games[] = {
+	/* PSRewired (psrewired.com list; serials from PCSX2's GameIndex) */
+	{ "SCUS97134", "PSRewired", "-" }, { "SCUS97230", "PSRewired", "-" }, { "SCUS97859", "PSRewired", "-" },	/* SOCOM */
+	{ "SCES50928", "PSRewired", "-" }, { "SCES51618", "PSRewired", "-" },				/* SOCOM PAL: one source */
+	{ "SCUS97275", "PSRewired", "-" }, { "SCUX97275", "PSRewired", "-" }, { "SCUS97511", "PSRewired", "-" },	/* SOCOM II */
+	{ "SCES51904", "PSRewired", "-" }, { "SCES52306", "PSRewired", "-" },
+	{ "SCUS97474", "PSRewired", "-" }, { "SCES53300", "PSRewired", "-" },				/* SOCOM 3 */
+	{ "SCUS97545", "PSRewired", "-" }, { "SCES54477", "PSRewired", "-" },				/* Combined Assault */
+	{ "SCUS97264", "PSRewired", "-" }, { "SCUS97520", "PSRewired", "-" }, { "SCES52033", "PSRewired", "-" },	/* Syphon Filter OS */
+	{ "SCUS97402", "PSRewired", "-" }, { "SCUS97517", "PSRewired", "-" }, { "SCES52004", "PSRewired", "-" },	/* Killzone */
+	{ "SCES52893", "PSRewired", "-" },
+	{ "SCUS97211", "PSRewired", "-" }, { "SCUS97369", "PSRewired", "-" }, { "SCUS97510", "PSRewired", "-" },	/* ATV 2: one source */
+	{ "SLES51814", "PSRewired", "-" },
+	{ "SCUS97401", "PSRewired", "-" }, { "SCUS97515", "PSRewired", "-" },				/* Hot Shots Golf Fore!: one source */
+	{ "SCUS97436", "PSRewired", "-" },								/* GT4 Online beta */
+	/* NetworkMemories (network-memories.com; a free NM account is entered in the game) */
+	{ "SLUS21426", "NetworkMemories", "-" }, { "SLES54166", "NetworkMemories", "-" },			/* Call of Duty 3 */
+	{ "SLES54167", "NetworkMemories", "-" }, { "SLES54168", "NetworkMemories", "-" },			/* one source */
+	{ "SLUS20898", "NetworkMemories", "-" }, { "SLUS21240", "NetworkMemories", "-" },			/* Star Wars Battlefront I/II NTSC */
+	/* SaveMGO: MGS3 Subsistence disc 2 (its online patch is the cht block SLUS_212.43) */
+	{ "SLUS21243", "SaveMGO", "SLUS_212.43" },
+	/* PS2Online: Need for Speed Underground (one source) */
+	{ "SLUS20811", "PS2Online", "-" }, { "SLES51967", "PS2Online", "-" },
+};
+#define DP_NBUILTIN_GAMES	(int)(sizeof dp_builtin_games / sizeof dp_builtin_games[0])
+
 static dp_preset dp_tab[DP_MAX];
 static int dp_n = -1;
+static dp_game dp_games[DP_GAMES];
+static int dp_ng;
 
 static void dp_init(void)
 {
@@ -29,6 +58,20 @@ static void dp_init(void)
 		return;
 	memcpy(dp_tab, dp_builtin, sizeof dp_builtin);
 	dp_n = DP_NBUILTIN;
+	memcpy(dp_games, dp_builtin_games, sizeof dp_builtin_games);
+	dp_ng = DP_NBUILTIN_GAMES;
+}
+
+/* "SCUS_972.75" / "SCUS-97275" -> "SCUS97275"; its length */
+static size_t dp_key(const char *in, char *out, size_t n)
+{
+	size_t i, j = 0;
+
+	for (i = 0; in && in[i] && j < n - 1; i++)
+		if (isalnum((unsigned char)in[i]))
+			out[j++] = (char)toupper((unsigned char)in[i]);
+	out[j] = 0;
+	return j;
 }
 
 static void trim(char *s)
@@ -45,15 +88,15 @@ static void trim(char *s)
 
 int dp_parse_line(const char *line, dp_preset *p)
 {
-	char b[300], *f[4], *q;
+	char b[DP_LINE], *f[4], *q;
 	int k = 0;
 
 	if (strlen(line) >= sizeof b)
 		return -1;
 	snprintf(b, sizeof b, "%s", line);
 	trim(b);
-	if (!b[0] || b[0] == '#')
-		return 0;
+	if (!b[0] || b[0] == '#' || b[0] == '@')
+		return 0;	/* (0.98: '@' = a game line, dp_parse_game) */
 	f[k++] = b;
 	for (q = b; *q && k < 4; q++)
 		if (*q == '|')
@@ -77,11 +120,46 @@ int dp_parse_line(const char *line, dp_preset *p)
 	return 1;
 }
 
+/* 0.98 L3: "@SERIAL | preset | patch | source". patch and source may be left out; the preset is checked by dp_load */
+int dp_parse_game(const char *line, dp_game *g)
+{
+	char b[DP_LINE], *f[4], *q;
+	int k = 0;
+
+	if (strlen(line) >= sizeof b)
+		return -1;
+	snprintf(b, sizeof b, "%s", line);
+	trim(b);
+	if (b[0] != '@')
+		return 0;
+	f[k++] = b + 1;
+	for (q = b + 1; *q && k < 4; q++)
+		if (*q == '|')
+		{
+			*q = 0;
+			f[k++] = q + 1;
+		}
+	if (k < 2)
+		return -1;
+	for (; k < 4; k++)
+		f[k] = (char *)"";
+	for (k = 0; k < 4; k++)
+		trim(f[k]);
+	memset(g, 0, sizeof *g);
+	if (dp_key(f[0], g->serial, sizeof g->serial) < 5 || strlen(f[0]) >= sizeof g->serial + 4 || !f[1][0]
+	    || strlen(f[1]) >= sizeof g->preset || strlen(f[2]) >= sizeof g->patch)
+		return -1;
+	snprintf(g->preset, sizeof g->preset, "%s", f[1]);
+	snprintf(g->patch, sizeof g->patch, "%s", f[2][0] ? f[2] : "-");
+	return 1;
+}
+
 int dp_load(const char *file)
 {
-	dp_preset t[DP_MAX];
-	char ln[320];
-	int n = 0, r, i, j;
+	static dp_preset t[DP_MAX];
+	static dp_game gt[DP_GAMES];
+	char ln[DP_LINE + 16];
+	int n = 0, ng = 0, r, i, j;
 	FILE *f;
 
 	dp_init();
@@ -94,6 +172,17 @@ int dp_load(const char *file)
 		{
 			n = -1;	/* a line too long */
 			break;
+		}
+		r = dp_parse_game(ln, ng < DP_GAMES ? &gt[ng] : &gt[0]);
+		if (r < 0 || (r > 0 && ng >= DP_GAMES))
+		{
+			n = -1;
+			break;
+		}
+		if (r > 0)
+		{
+			ng++;
+			continue;
 		}
 		r = dp_parse_line(ln, n < DP_MAX ? &t[n] : &t[0]);
 		if (r < 0 || (r > 0 && n >= DP_MAX))
@@ -108,11 +197,38 @@ int dp_load(const char *file)
 		for (j = 0; j < i; j++)
 			if (!strcasecmp(t[i].name, t[j].name))
 				n = -1;
+	for (i = 0; n > 0 && i < ng; i++)
+	{
+		for (j = 0; j < n && strcmp(t[j].name, gt[i].preset); j++)
+			;
+		if (j == n)
+			n = -1;	/* a game line names a server the file does not have */
+		for (j = 0; n > 0 && j < i; j++)
+			if (!strcmp(gt[i].serial, gt[j].serial))
+				n = -1;	/* the same game twice */
+	}
 	if (n <= 0)
 		return 0;	/* any bad line: the whole file is left out */
 	memcpy(dp_tab, t, sizeof t[0] * (size_t)n);
 	dp_n = n;
+	if (ng)
+	{
+		memcpy(dp_games, gt, sizeof gt[0] * (size_t)ng);	/* a file with no game lines keeps the built-in ones */
+		dp_ng = ng;
+	}
 	return n;
+}
+
+int dp_game_count(void)
+{
+	dp_init();
+	return dp_ng;
+}
+
+const dp_game *dp_game_get(int k)
+{
+	dp_init();
+	return k >= 0 && k < dp_ng ? &dp_games[k] : NULL;
 }
 
 int dp_count(void)
@@ -153,6 +269,9 @@ int dp_suggest(const char *serial)
 	s[j] = 0;
 	if (j < 5)
 		return -1;
+	for (k = 0; k < dp_ng; k++)
+		if (!strcmp(dp_games[k].serial, s) && dp_find(dp_games[k].preset) >= 0)
+			return dp_find(dp_games[k].preset);	/* 0.98 L3: a game line first (one whose preset is gone: the lists below) */
 	for (k = 0; k < dp_n; k++)
 	{
 		snprintf(b, sizeof b, "%s", dp_tab[k].serials);

@@ -605,6 +605,16 @@ static int has(const char *s)
 	return 0;
 }
 
+/* how many events contain s */
+static int times(const char *s)
+{
+	int i, k = 0;
+
+	for (i = 0; i < n_ev; i++)
+		k += strstr(ev[i], s) != NULL;
+	return k;
+}
+
 /* the index of the first event containing s, or -1 */
 static int at(const char *s)
 {
@@ -776,6 +786,262 @@ static void ne(void)
 	ok("non-BC card game: not the netemu route (no cfg)", !has("fclose " NE_CFG_FILE));
 	printf("ne_launch: %d checks, %d failed\n", checks, fails);
 }
+
+#ifdef HAVE_LAUNCH_OWN	/* ne_launch_test.sh: this tree's launch.h has launch_own (0.95.2's, the differential's base, has not) */
+/* 0.98 final5: launch_own() (main.c asks it BEFORE the mount, for "Circle: cancel" on the mount's screen) against what
+ * launch_prepare then really leaves. Over every console and start below: a start that succeeds is still Prism's own
+ * (the PS2 hand-over, or a program to start as Prism quits) exactly when launch_own said so beforehand. A yes for a
+ * start that is handed over inside launch_prepare would bring back the false "Cancelled" of final4 */
+static void own(void)
+{
+	static const struct
+	{
+		int model, ps2_ok, wm_req, ne, direct, ps1emu, psp;	/* psp: 0 no launcher, 1 the launchers, 2 and the trial file psp_arg.txt */
+		const char *what;
+	} cs[] = {
+		{ 0x03, 1, 1, 0, 0, 1, 1, "CECHE, PS2 ready" }, { 0x03, 0, 1, 0, 0, 1, 1, "CECHE, PS2 not ready" }, { 0x01, 1, 1, 0, 0, 1, 0, "CECHA, no PSP launcher" },
+		{ 0x02, 1, 1, 0, 0, 0, 1, "CECHC, no PS1 emulator" }, { 0x00, 1, 1, 0, 0, 1, 2, "model unknown, psp_arg.txt" }, { 0x03, 1, 0, 0, 0, 1, 1, "CECHE, webMAN Lite" },
+		{ 0x08, 0, 1, 1, 1, 1, 1, "slim, direct start" }, { 0x08, 0, 1, 1, 0, 1, 1, "slim, no start block yet (through the XMB)" },
+		{ 0x08, 0, 1, 0, 0, 1, 2, "slim, netemu not installed, psp_arg.txt" }, { 0x08, 0, 1, 0, 1, 0, 1, "slim, not installed, a block there, no PS1 emulator" },
+		{ 0x09, 0, 1, 1, 1, 1, 1, "super slim, direct start" }, { 0x09, 0, 1, 1, 0, 0, 1, "super slim, through the XMB, no PS1 emulator" },
+		{ 0x09, 0, 0, 1, 1, 1, 1, "super slim, direct, webMAN Lite" },
+	};
+	static const struct
+	{
+		int plat, kind, where;
+		const char *path, *id, *what;
+	} gs[] = {
+		{ P_PS2, 0, 2, "/dev_hdd0/PS2ISO/MGS3D2.ISO", "SLUS_212.43", "PS2 HDD DVD" }, { P_PS2, 1, 2, "/dev_hdd0/PS2ISO/Tiny Tees.iso", "SLUS_999.01", "PS2 HDD CD" },
+		{ P_PS2, 2, 2, "/dev_hdd0/PS2ISO/Tiny Tees.iso", "SLUS_999.01", "PS2 HDD raw CD" }, { P_PS2, 0, 1, "/PS2ISO/GAME.ISO", "SLUS_000.01", "PS2 card" },
+		{ P_PS2, 0, 4, "/dev_usb001/PS2ISO/MGS3D2.ISO", "SLUS_212.43", "PS2 USB" }, { P_PS2, 4, 11, "/dev_bdvd", "SLUS_212.43", "PS2 disc" },
+		{ P_PS1, 0, 2, "/dev_hdd0/PSXISO/Game.bin", "SLUS_000.02", "PS1 HDD" }, { P_PS1, 4, 11, "/dev_bdvd", "SLUS_000.02", "PS1 disc" },
+		{ P_PS3, 0, 2, "/dev_hdd0/PS3ISO/Game.iso", "BLUS00000", "PS3 HDD ISO" }, { P_PS3, 3, 2, "/dev_hdd0/GAMES/BLUS00000", "BLUS00000", "PS3 HDD folder" },
+		{ P_PS3, 4, 11, "/dev_bdvd", "BLUS00000", "PS3 disc" }, { P_PSP, 0, 2, "/dev_hdd0/PSPISO/Game.iso", "ULUS00000", "PSP HDD ISO" },
+	};
+	unsigned c, k;
+	int started = 0, yes = 0, no = 0, said[4][2] = { { 0 } }, psp_self = 0;
+	char name[240];
+
+	for (c = 0; c < sizeof cs / sizeof cs[0]; c++)
+		for (k = 0; k < sizeof gs / sizeof gs[0]; k++)
+		{
+			game_t g = game(gs[k].path, gs[k].kind, gs[k].where, gs[k].id);
+			int o, left;
+
+			console(cs[c].model, cs[c].ps2_ok, cs[c].wm_req);
+			chk.ne = cs[c].ne ? NE_INSTALLED : NE_MISSING;
+			direct_ok = cs[c].direct;
+			if (cs[c].ps1emu)
+				mf_put("/dev_flash/ps1emu/ps1_emu.self", "EMU", 3);
+			if (cs[c].psp)
+			{
+				mf_put("/dev_hdd0/game/PSPC66820/PARAM.SFO", "SFO", 3);
+				mf_put("/dev_hdd0/game/PSPM66820/PARAM.SFO", "SFO", 3);
+				mf_put("/dev_flash/pspemu/psp_emulator.self", "EMU", 3);
+			}
+			if (cs[c].psp == 2)
+				mf_put("/dev_hdd0/game/PRSM00001/USRDIR/psp_arg.txt", "x", 1);
+			n_ev = 0;
+			o = launch_own(gs[k].plat, &g);
+			snprintf(name, sizeof name, "own: launch_own asks only: no mount, no request, no file (%s / %s)", cs[c].what, gs[k].what);
+			ok(name, !has("wm_get") && !has("wm_poke") && !has("fopen") && !has("fclose") && !has("sysFsUnlink") && !has("sysFsOpen-w") && !has("cellGameExecGame")
+				&& !has("ne_direct_prepare") && !has("sysModuleLoad") && !has("sd_prepare"));
+			run("", gs[k].plat, g, 0);
+			if (case_r != 0)
+				continue;	/* the start failed: no window either way (main.c opens it only after r == 0) */
+			left = case_sp.ps2 || case_sp.self[0] != 0;
+			started++;
+			yes += left;
+			no += !left;
+			said[gs[k].plat & 3][left] += 1;
+			psp_self += gs[k].plat == P_PSP && left;
+			snprintf(name, sizeof name, "own: %s / %s: launch_own said %d before the mount, the start was %s", cs[c].what, gs[k].what, o,
+				left ? "left to Prism" : "handed over");
+			/* a yes must be true on every platform (no "Circle: cancel" over a start that is handed over); on PS2 and PS1 a
+			 * no must be true as well (no cancel lost where it works). The one start that is Prism's own and gets a no is the
+			 * PSP trial route (psp_arg.txt, v0.24): never offered, by the first line of launch_own */
+			ok(name, gs[k].plat == P_PS2 || gs[k].plat == P_PS1 ? o == left : o == 0);
+		}
+	ok("own: the matrix is not empty-handed: 100 starts and more went through, with both answers many times", started >= 100 && yes >= 30 && no >= 30);
+	ok("own: no PS3 start is left to Prism; a PSP start only on the trial route (psp_arg.txt); each kind did start", said[P_PS3 & 3][1] == 0
+		&& said[P_PSP & 3][1] == psp_self && psp_self == 2 && said[P_PSP & 3][0] >= 8 && said[P_PS3 & 3][0] >= 12);
+	ok("own: PS2 and PS1 starts come out both ways (a direct start, a start through the XMB, a disc the XMB starts)", said[P_PS2 & 3][1] >= 20
+		&& said[P_PS2 & 3][0] >= 5 && said[P_PS1 & 3][1] >= 5 && said[P_PS1 & 3][0] >= 1);
+	printf("own: %d starts, %d left to Prism, %d handed over (PS2 %d/%d, PS1 %d/%d, PS3 %d/%d, PSP %d/%d)\n", started, yes, no, said[P_PS2 & 3][1], said[P_PS2 & 3][0],
+		said[P_PS1 & 3][1], said[P_PS1 & 3][0], said[P_PS3 & 3][1], said[P_PS3 & 3][0], said[P_PSP & 3][1], said[P_PSP & 3][0]);
+	printf("ne_launch with own: %d checks, %d failed\n", checks, fails);
+}
+#endif
+#endif
+
+#if defined(NEW_TREE) && defined(APPLY_BUILD)
+/* 0.99: launch.c built with PRISM_PATCH_APPLY and PRISM_CONFIG_APPLY (the script's third build). The two calls are
+ * stand-ins here: what is judged is launch.c's own part: where they sit in a start, what it does with their answers */
+#include "cfg_place.h"
+static int cp_ret, cht_ret, cfg_on_now;
+
+int cfg_place_launch_file(const game_t *g, const char *mounted, int on)
+{
+	evt("cfg_place %s for %s on=%d -> %d", mounted, g->id, on, cp_ret);
+	return cp_ret;
+}
+
+int cht_build_launch_file(const game_t *g)
+{
+	evt("cht_build %s -> %d", g->id, cht_ret);
+	return cht_ret;
+}
+
+/* 0.99 test 7: lagfix.c's answer for a start (the apply build has -DPRISM_NE_LAGFIX=1). Counted, not put into the
+ * event list: the other cases' places in that list stay as they were */
+static int lag_ret, lag_calls;
+int lag_for(const game_t *g)
+{
+	(void)g;
+	lag_calls++;
+	return lag_ret;
+}
+
+int cfg_apply_on(void)
+{
+	return cfg_on_now;
+}
+
+static void apply_console(int cp, int cht, int on)
+{
+	console(0x08, 0, 1);
+	chk.ne = NE_INSTALLED;
+	cp_ret = cp;
+	cht_ret = cht;
+	cfg_on_now = on;
+	lag_ret = 0;
+	lag_calls = 0;
+}
+
+static void apply(void)
+{
+	static const int goes_on[] = { CP_NONE, CP_PLACED, CP_PLAYERS, CP_E_OLD, CP_E_REC, CP_E_WRITE, CP_E_MOVE };
+	const char *c;
+	unsigned i;
+
+	/* a hard-disk game, a cheats file made, a config placed */
+	apply_console(CP_PLACED, 1, 1);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("hdd: started", case_r == 0 && has("wm_get /mount_ps3/dev_hdd0/PS2ISO/MGS3D2.ISO"));
+	ok("hdd: the cheats call's 1 is the start file's cheats=1 line, after the id", c && strstr(c, "id=SLUS_212.43\n") && strstr(c, "\ncheats=1\n")
+		&& strstr(c, "id=SLUS_212.43\n") < strstr(c, "\ncheats=1\n"));
+	/* at() sees the first call only: a second one after the start file is written could take the cheats file away under
+	 * a cheats=1 line, a second config call after the mount would change the config under a mounted image */
+	ok("hdd: each of the two calls is made exactly once in a start", times("cht_build ") == 1 && times("cfg_place ") == 1);
+	ok("hdd: the cheats file is made before the start file is written", at("cht_build SLUS_212.43") >= 0 && at("cht_build SLUS_212.43") < at("fclose " NE_CFG_FILE));
+	ok("hdd: the config is placed beside the game's own image, with the setting, after the start file and before the mount",
+		at("cfg_place /dev_hdd0/PS2ISO/MGS3D2.ISO for SLUS_212.43 on=1") > at("fclose " NE_CFG_FILE)
+		&& at("cfg_place /dev_hdd0/PS2ISO/MGS3D2.ISO for SLUS_212.43 on=1") < at("wm_get /mount_ps3"));
+
+	/* the cheats call says none, or failed: no line */
+	apply_console(CP_NONE, 0, 1);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("no cheats for this game: no cheats line, the start goes on", case_r == 0 && c && !strstr(c, "cheats") && has("wm_get /mount_ps3"));
+	apply_console(CP_NONE, -1, 1);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("the cheats file failed: no cheats line, the start goes on", case_r == 0 && c && !strstr(c, "cheats") && has("wm_get /mount_ps3"));
+	apply_console(CP_NONE, 2, 1);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("an answer that is not exactly 1: no cheats line", case_r == 0 && c && !strstr(c, "cheats"));
+
+	/* the setting off: the call is still made (it takes the last file away), with on=0 */
+	apply_console(CP_NONE, 0, 0);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	ok("setting off: the config call is still made, with on=0, before the mount",
+		at("cfg_place /dev_hdd0/PS2ISO/MGS3D2.ISO for SLUS_212.43 on=0") >= 0 && at("cfg_place ") < at("wm_get /mount_ps3") && case_r == 0);
+
+	/* a USB game: beside the launcher image */
+	apply_console(CP_PLACED, 1, 1);
+	run("", P_PS2, game("/dev_usb001/PS2ISO/MGS3D2.ISO", 0, 4, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("usb: the config goes beside the launcher image, before its mount", case_r == 0
+		&& at("cfg_place /dev_hdd0/PS2ISO/Prism Launcher.iso for SLUS_212.43 on=1") >= 0
+		&& at("cfg_place ") < at("wm_get /mount_ps3/dev_hdd0/PS2ISO/Prism%20Launcher.iso"));
+	ok("usb: cheats=1 in a USB start's file too", c && strstr(c, "\ncheats=1\n"));
+	ok("usb: each of the two calls is made exactly once in a start", times("cht_build ") == 1 && times("cfg_place ") == 1);
+
+	/* a server game: beside the launcher image as well (its own path is no place on the console) */
+	{
+		extern int ng_stub_allow;
+
+		ng_stub_allow = 1;
+		apply_console(CP_PLACED, 1, 1);
+		run("", P_PS2, game("net:PS2ISO/MGS3D2.ISO", 0, WHERE_NET, "SLUS_212.43"), 0);
+		c = cfg_now();
+		ok("server: the config goes beside the launcher image, before its mount", case_r == 0
+			&& at("cfg_place /dev_hdd0/PS2ISO/Prism Launcher.iso for SLUS_212.43 on=1") >= 0
+			&& at("cfg_place ") < at("wm_get /mount_ps3/dev_hdd0/PS2ISO/Prism%20Launcher.iso"));
+		ok("server: cheats=1 in a server start's file too, with the server's lines", c && strstr(c, "\ncheats=1\n") && strstr(c, "\nnsfile="));
+		apply_console(CP_E_STALE, 1, 1);
+		run("", P_PS2, game("net:PS2ISO/MGS3D2.ISO", 0, WHERE_NET, "SLUS_212.43"), 0);
+		ok("server: a stale config beside the launcher image stops a server game too", case_r < 0 && !has("wm_get") && cfg_now() == NULL
+			&& strstr(case_why, "/dev_hdd0/PS2ISO/Prism Launcher.iso.CONFIG") != NULL);
+		ng_stub_allow = 0;
+	}
+
+	/* every answer but one lets the start go on */
+	for (i = 0; i < sizeof goes_on / sizeof goes_on[0]; i++)
+	{
+		char w[80];
+
+		apply_console(goes_on[i], 0, 1);
+		run("", P_PS2, game("/dev_usb001/PS2ISO/MGS3D2.ISO", 0, 4, "SLUS_212.43"), 0);
+		snprintf(w, sizeof w, "usb: the config call's answer %d does not stop the start", goes_on[i]);
+		ok(w, case_r == 0 && has("wm_get /mount_ps3") && cfg_now() != NULL);
+	}
+
+	/* the one that stops it: an earlier start's config could not be removed from beside this launcher image */
+	apply_console(CP_E_STALE, 1, 1);
+	run("", P_PS2, game("/dev_usb001/PS2ISO/MGS3D2.ISO", 0, 4, "SLUS_212.43"), 0);
+	ok("stale config beside the launcher image: not started, the words say why", case_r < 0 && strstr(case_why, "earlier game's config") != NULL);
+	ok("stale config: the words name the file to delete, the one beside the launcher image",
+		strstr(case_why, "delete /dev_hdd0/PS2ISO/Prism Launcher.iso.CONFIG ") != NULL && !strstr(case_why, "MGS3D2"));
+	ok("stale config: nothing is mounted, webMAN is not asked, nothing is spawned", !has("wm_get") && !has("wm_poke") && !case_sp.self[0] && !case_sp.ps2);
+	/* at() finds the FIRST such line, and the start file's own removal before it is written is one: the LAST event is judged */
+	ok("stale config: the start file is taken away again, as the last thing done", cfg_now() == NULL && n_ev > 0
+		&& strstr(ev[n_ev - 1], "sysFsUnlink " NE_CFG_FILE " -> 0") != NULL && at("cfg_place ") == n_ev - 2);
+	apply_console(CP_E_STALE, 0, 0);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	ok("stale config, setting off, a hard-disk game: stopped as well", case_r < 0 && !has("wm_get") && cfg_now() == NULL);
+
+	/* 0.99 test 7: less input delay. lagfix.c's answer is asked once in a start and is the start file's fix= line */
+	apply_console(CP_NONE, 1, 1);
+	lag_ret = 3;
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("delay On, hdd: fix=3 in the start file, after cheats=1; asked once", case_r == 0 && c && strstr(c, "\ncheats=1\nfix=3\n") && !strstr(c, "video") && lag_calls == 1);
+	apply_console(CP_NONE, 0, 1);
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("delay off (the answer 0), hdd: no fix line and nothing in its place; asked once", case_r == 0 && c && !strstr(c, "fix") && !strstr(c, "video") && lag_calls == 1);
+	apply_console(CP_PLACED, 0, 1);
+	lag_ret = 3;
+	run("", P_PS2, game("/dev_usb001/PS2ISO/MGS3D2.ISO", 0, 4, "SLUS_212.43"), 0);
+	c = cfg_now();
+	ok("delay On, usb: fix=3 in a USB start's file too; asked once", case_r == 0 && c && strstr(c, "\nfix=3\n") && !strstr(c, "cheats") && lag_calls == 1);
+
+	/* a console with PS2 hardware: neither call is made */
+	console(0x01, 1, 1);
+	cp_ret = CP_E_STALE;
+	cht_ret = 1;
+	cfg_on_now = 1;
+	lag_ret = 3;
+	lag_calls = 0;
+	run("", P_PS2, game("/dev_hdd0/PS2ISO/MGS3D2.ISO", 0, 2, "SLUS_212.43"), 0);
+	ok("a console with PS2 hardware: no cheats call, no config call", !has("cht_build") && !has("cfg_place"));
+	ok("a console with PS2 hardware: the delay question is not asked", lag_calls == 0);
+
+	printf("ne_launch apply: %d checks, %d failed\n", checks, fails);
+}
 #endif
 
 int main(int argc, char **argv)
@@ -789,9 +1055,19 @@ int main(int argc, char **argv)
 	if (argc > 1 && !strcmp(argv[1], "ne"))
 	{
 		ne();
+#ifdef HAVE_LAUNCH_OWN
+		own();	/* 0.98 final5 */
+#endif
 		return fails ? 1 : 0;
 	}
 #endif
-	fprintf(stderr, "usage: ne_launch_test bc|ne\n");
+#if defined(NEW_TREE) && defined(APPLY_BUILD)
+	if (argc > 1 && !strcmp(argv[1], "apply"))
+	{
+		apply();
+		return fails ? 1 : 0;
+	}
+#endif
+	fprintf(stderr, "usage: ne_launch_test bc|ne|apply\n");
 	return 2;
 }

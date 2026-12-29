@@ -9,7 +9,18 @@ import sys
 import zipfile
 
 app = sys.argv[1]
-ver = re.search(r'APP_VERSION\s+"([0-9.]+)', open(os.path.join(app, "src", "version.h")).read()).group(1)
+# the release version is the non-test APP_VERSION branch (test builds, e.g. card1 / patch-fetch, may carry an
+# older number with "test"/"TEST" in the string; take the real release one, not just the first match).
+# a session 12-22: refuse when the non-test branches disagree, so a header carrying two different release
+# numbers can't silently pick the first one.
+_vh = open(os.path.join(app, "src", "version.h")).read()
+_rel = [v for v in re.findall(r'APP_VERSION\s+"([^"]+)"', _vh) if "test" not in v.lower()]
+if not _rel:
+    sys.exit("no non-test APP_VERSION in version.h")
+_nums = sorted({re.match(r"[0-9.]+", v).group(0) for v in _rel})
+if len(_nums) != 1:
+    sys.exit("the non-test APP_VERSION branches disagree: %s" % _nums)
+ver = _nums[0]
 terms = open(os.path.join(app, "TERMS.md"), encoding="utf-8").read()
 pkg = os.path.join(app, "out", "prism_app_%s.pkg" % ver)
 if not os.path.exists(pkg):
@@ -25,6 +36,15 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("0 - READ FIRST - TERMS.txt", terms)
     z.writestr("1 - HOW TO INSTALL.txt", open(os.path.join(app, "INSTALL.md"), encoding="utf-8").read())
     z.write(pkg, "Prism_%s.pkg" % ver)
+    # 0.99 (Bananafuzzbuddy 12-29): the full feature list goes with every copy, as plain text (from app/repo/FEATURES.md)
+    ft = open(os.path.join(app, "repo", "FEATURES.md"), encoding="utf-8").read()
+    if "(%s)" % ver not in ft.split("\n", 1)[0]:
+        sys.exit("app/repo/FEATURES.md is not version %s's" % ver)
+    BLOB = "https://github.com/Bananafuzzbuddy/prism-ps3/blob/main/"
+    ft = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", ft)
+    ft = re.sub(r"\[([^\]]+)\]\(([A-Z_]+\.md[^)]*)\)", lambda m: "%s (%s%s)" % (m.group(1), BLOB, m.group(2)), ft)
+    ft = re.sub(r"^#+ ", "", ft.replace("**", "").replace("`", ""), flags=re.M)
+    z.writestr("2 - ALL FEATURES.txt", ft)
     # GPL-3.0: the licence and the credits go with every copy; the source is the repository
     z.writestr("LICENSE.txt", open(os.path.join(app, "LICENSE"), encoding="utf-8").read())
     z.writestr("NOTICE.txt", open(os.path.join(app, "NOTICE.md"), encoding="utf-8").read())

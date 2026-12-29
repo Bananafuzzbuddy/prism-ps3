@@ -32,6 +32,77 @@ if [ "$OPL_HW_M17" = 1 ]; then CFLAGS+=(-DOPL_HW_CARRIER_M17=1); fi
 # 0.97 release prep (Bananafuzzbuddy/manager 12-19): the four-part 32 MB card is OUT of the app unless PRISM_CARD32=1 (test only)
 PRISM_CARD32="${PRISM_CARD32:-0}"
 if [ "$PRISM_CARD32" != 1 ]; then CFLAGS+=(-DPRISM_NO_CARD32=1); else echo "PRISM_CARD32=1: TEST package (32 MB card), not for release"; fi
+# The TRUE 32 MB card (one file with a mark, src/card32.h; Bananafuzzbuddy 12-24: "creating a memory card in prism lets you choose
+# between 8mb and 32mb"). PRISM_NE_CARD32=1 says: the netemu patch this package carries reads such a card (ne76mc or
+# later). Checked below against the .nepatch that is packed, by the target ELF it names. Default 0: no choice, no such card.
+PRISM_NE_CARD32="${PRISM_NE_CARD32:-0}"
+# ne76mc_v2 (lr/netemu_mc76/rel_ne76mc/PATCH.md), then ne77vo_v2 (lr/netemu_vid77/rel_ne77vo: ne76mc + the picture choice, same
+# card code). A later patch is added here, with a space. ne75mc (f84d3adf) was a test build and is not in the list.
+# 0.99 test 6: + ne80vo_v2 (lr/netemu_vid80/rel_ne80vo: ne77vo + the PS menu at its right size at 1080, same card code).
+# 0.99 test 7: + ne81fix_v2 (lr/netemu_lat81/rel_ne81fix: ne80vo + less input delay). Its card code is ne80vo's with ONE change
+# (src/ne_card.c marked(): a disk error at the mark of a 32 MB card leaves the slot empty for that start; before, the card
+# was shown as 8 MB). Which files count as 32 MB cards is the same.
+# 0.99 test 8: + ne82fix_v2 (lr/netemu_lat82/rel_ne82fix: ne81fix + one word for a DS3 on its cable). Same card code as ne81fix.
+NE_CARD32_TARGETS="248327b79418a6fc3086c22787dee2c11052a3ee 2a2843709d87da2000f1b761d0d96af08cbb22d2 997267a1fe1176ecebdcf1a993bc95a8f7f93c03 c31c1ab2c158e1115a36d442b3888cd328b7034f 10fa8e36a6fbbe16c7b6b78d5ee1730f589350c9"
+if [ "$PRISM_NE_CARD32" = 1 ]; then
+    [ "${NE_OWN:-0}" = 1 ] || { echo "PRISM_NE_CARD32=1 needs NE_OWN=1 (the package must carry the netemu patch for it): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_NE_CARD32=1); echo "PRISM_NE_CARD32=1: the 8 MB / 32 MB card choice is in this package"
+fi
+# 0.99: the picture size setting (src/vidset.h; Bananafuzzbuddy 12-25: per game, with a default in SETTINGS). PRISM_NE_VIDEO=1 says:
+# the netemu patch this package carries reads the "video=" line of a start. The rows are then in the package; whether
+# they can be used on a console is asked there (ne_prism_exact). Checked against the packed patch's target below.
+PRISM_NE_VIDEO="${PRISM_NE_VIDEO:-0}"
+NE_VIDEO_TARGETS="2a2843709d87da2000f1b761d0d96af08cbb22d2 997267a1fe1176ecebdcf1a993bc95a8f7f93c03 c31c1ab2c158e1115a36d442b3888cd328b7034f 10fa8e36a6fbbe16c7b6b78d5ee1730f589350c9"	# ne77vo_v2 (lr/netemu_vid77/rel_ne77vo/PATCH.md), ne80vo_v2 (lr/netemu_vid80/rel_ne80vo/PATCH.md), ne81fix_v2 (lr/netemu_lat81/README.md), ne82fix_v2 (lr/netemu_lat82); a later patch is added here, with a space
+if [ "$PRISM_NE_VIDEO" = 1 ]; then
+    [ "${NE_OWN:-0}" = 1 ] || { echo "PRISM_NE_VIDEO=1 needs NE_OWN=1 (the package must carry the netemu patch for it): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_NE_VIDEO=1); echo "PRISM_NE_VIDEO=1: the PS2 picture size setting is in this package"
+fi
+# 0.99 test 7: less input delay (src/lagfix.h; Bananafuzzbuddy 12-27: in 0.99, on by default, with an off switch per game).
+# PRISM_NE_LAGFIX=1 says: the netemu patch this package carries reads the "fix=" line of a start AND is in the list below. The
+# game page's row is then in the package; whether it can be used on a console is asked there (ne_prism_exact). Checked
+# against the packed patch's target below. The row sits with the Picture size row and the Reset texts name both and
+# the patches, so the switch needs those two.
+PRISM_NE_LAGFIX="${PRISM_NE_LAGFIX:-0}"
+# 0.99 test 8 (12-28): ne81fix (c31c1ab2) reads the line too and is NOT in this list any more. With the fix on it stopped the
+# whole emulator on the slim (12-27/28) when the PS button was pressed with a DS3 on its cable: no package may carry the
+# row with it. ne82fix is ne81fix with that repaired.
+NE_LAGFIX_TARGETS="10fa8e36a6fbbe16c7b6b78d5ee1730f589350c9"	# ne82fix_v2 (lr/netemu_lat82); a later patch is added here, with a space
+if [ "$PRISM_NE_LAGFIX" = 1 ]; then
+    [ "${NE_OWN:-0}" = 1 ] || { echo "PRISM_NE_LAGFIX=1 needs NE_OWN=1 (the package must carry the netemu patch for it): refused"; exit 1; }
+    [ "$PRISM_NE_VIDEO" = 1 ] && [ "${PRISM_PATCH_APPLY:-0}" = 1 ] || { echo "PRISM_NE_LAGFIX=1 needs PRISM_NE_VIDEO=1 and PRISM_PATCH_APPLY=1 (the game page's texts name all three): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_NE_LAGFIX=1); echo "PRISM_NE_LAGFIX=1: the PS2 'Less input delay' row is in this package"
+fi
+# 0.99 (Bananafuzzbuddy 12-25): the HOME screen's icon row (network, controllers, memory cards, settings; src/screens.c bar_*).
+PRISM_HOME_BAR="${PRISM_HOME_BAR:-0}"
+if [ "$PRISM_HOME_BAR" = 1 ]; then CFLAGS+=(-DPRISM_HOME_BAR=1); echo "PRISM_HOME_BAR=1: the HOME screen has the icon row"; fi
+# 0.99: the patch apply path (src/cht_build.c: a game's picked cheat or patch file -> /dev_hdd0/tmp/prism_cheats.cht at a PS2
+# start under netemu; launch.c). Reads the console's own USRDIR only; downloads nothing.
+PRISM_PATCH_APPLY="${PRISM_PATCH_APPLY:-0}"
+if [ "$PRISM_PATCH_APPLY" = 1 ]; then
+    [ "${NE_OWN:-0}" = 1 ] || { echo "PRISM_PATCH_APPLY=1 needs NE_OWN=1 (the cheat engine is in the package's own netemu patch): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_PATCH_APPLY=1); echo "PRISM_PATCH_APPLY=1: a picked cheat or patch file is applied at a PS2 start"
+fi
+# 0.99: config apply (src/cfg_place.c: a game's config from the player's own installed PS2 config pack, put beside the image
+# at a PS2 start under netemu; launch.c). Nothing is downloaded or shipped; Settings has its on / off row (src/cfgset.c).
+PRISM_CONFIG_APPLY="${PRISM_CONFIG_APPLY:-0}"
+if [ "$PRISM_CONFIG_APPLY" = 1 ]; then CFLAGS+=(-DPRISM_CONFIG_APPLY=1); echo "PRISM_CONFIG_APPLY=1: a game's config from the installed PS2 config pack is used at a PS2 start"; fi
+# 0.99 (Bananafuzzbuddy 12-25, "option C"): configs from an https address the player types (src/cfgsrc.c). Prism names no site; one game
+# per press; the certificate must be good (net.c).
+PRISM_CONFIG_FETCH="${PRISM_CONFIG_FETCH:-0}"
+if [ "$PRISM_CONFIG_FETCH" = 1 ]; then
+    [ "${PRISM_CONFIG_APPLY:-0}" = 1 ] || { echo "PRISM_CONFIG_FETCH=1 needs PRISM_CONFIG_APPLY=1 (a fetched config is used through config apply): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_CONFIG_FETCH=1); echo "PRISM_CONFIG_FETCH=1: a config can be fetched from an https address the player types"
+fi
+# 0.99 test 9 (Bananafuzzbuddy 12-28: "a single typed address ... that covers configs, .pnach patches, cheats"): patch files (.pnach) and
+# cheat files (.cht) from https addresses the player types, as configs above (src/filesrc.c). Prism names no site and has none built
+# in.
+PRISM_FILE_FETCH="${PRISM_FILE_FETCH:-0}"
+if [ "$PRISM_FILE_FETCH" = 1 ]; then
+    [ "$PRISM_CONFIG_FETCH" = 1 ] && [ "${PRISM_PATCH_APPLY:-0}" = 1 ] || { echo "PRISM_FILE_FETCH=1 needs PRISM_CONFIG_FETCH=1 and PRISM_PATCH_APPLY=1 (the same address box; the files go into the pick screen's list): refused"; exit 1; }
+    CFLAGS+=(-DPRISM_FILE_FETCH=1); echo "PRISM_FILE_FETCH=1: a patch or cheat file can be fetched from an https address the player types"
+fi
+# a session, 12-24: with the bench pins a bench netemu in flash (ne66ns, ne70uhs, ne72hs, ne64ct) counts as installed
+# (src/ne_prism.c), and none of those reads a 32 MB card: the two switches never go together
 # 12-05: option A's SELF library (the clean-room GPL-3.0 selfkit_cr; never lr/netemu/selfkit) and zlib for src/sk_crypto.c
 for f in "$HERE"/src/*.c "$TREE/lr_fs.c" "$HERE/../netemu/selfkit_cr/selfkit.c" \
          "$TP"/zlib/{adler32,compress,crc32,deflate,inffast,inflate,inftrees,trees,zutil,uncompr}.c; do
@@ -177,8 +248,13 @@ cp "$VMCREG" "$B/pkg/USRDIR/vmcreg.sprx"
 # 12-15: btfix.sprx repairs a Bluetooth DS4 that is dead at the XMB (src/setup.c: loaded by Prism's onxmb.bat lines). Only the
 # PC-gated build (re/work/bt_fixb_fe/rel: 572/0, planted mistakes 30/30). Its one-slot test form btfixb c7677bcc passed on
 # the E01 12-15; this every-slot form has its own console run owed (lr/resume/bt_ds4.md).
-BTFIX="$HERE/../../re/work/bt_fixb_fe/pin/btfix_gated.sprx"
-BTFIX_SHA="72e494865e36354d0a38d4b8116a79a1dc8de68b88b658e1882e8ea963790865"
+# 0.98 test 1b (NEXT_UPDATE_LIST 10): the build that reads USRDIR/fw_row.bin and checks every guard word in the running XMB
+# before it does anything else (re/work/bt_fixb_fe/rel_fw; src/fwguard.h is the same file in both trees, checked below).
+# PC gate 12-21: 3622/0, GATE PASSED, planted mistakes in bt_fixb_fe/mutants_fw_run.txt. NOT yet run on a console.
+# The 0.97 build was pin/btfix_gated.sprx 72e494865e36354d0a38d4b8116a79a1dc8de68b88b658e1882e8ea963790865 (kept).
+BTFIX="$HERE/../../re/work/bt_fixb_fe/pin/btfix_fw_gated.sprx"
+BTFIX_SHA="ecec082ac85acc65549fa85c33bf4a204ac439e5e0b78d5b8bed03803b14206f"
+cmp -s "$HERE/src/fwguard.h" "$HERE/../../re/work/bt_fixb_fe/rel_fw/src/fwguard.h" || { echo "src/fwguard.h is not the file btfix.sprx was built from"; exit 1; }
 [ "$(sha256sum "$BTFIX" | cut -d' ' -f1)" = "$BTFIX_SHA" ] || { echo "btfix.sprx is not the gated build $BTFIX_SHA"; exit 1; }
 cp "$BTFIX" "$B/pkg/USRDIR/btfix.sprx"
 # 12-15: ctlfix.sprx removes the XMB's false DS3 records of a paired DS4 (src/ctlfix.c loads it, only after the user's yes in
@@ -219,10 +295,54 @@ if [ "$NE_OWN" = 1 ]; then
     # 0.97 (12-20, manager): ne72hs_v2 = the merged module (ne66ns network games + ne65bt pads + ne70/71uhs USB 2.0) + the
     # headset-pause fix (a session, lr/netemu_rel_hs72, gate PASS, slim run PASS 12-20); base e92af025 -> target ELF 88b6a509.
     # A b3b6ee8c (0.96) slim sees Update: PRISM_KEYS needed again.
-    NP="$HERE/../netemu_rel_hs72/rel_ne72hs/ne72hs_v2.nepatch"
-    NP_SHA=609f5a7624c649c95449bd31523d5e0a22b483dd14869f3a66a258cf31b2a5b1
-    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne72hs.nepatch is not the built one ($NP_SHA)"; exit 1; }
-    cp "$NP" "$B/pkg/USRDIR/setup/ne72hs.nepatch"
+    # 0.99 (12-25): ne76mc_v2 = ne72hs + cheats and PCSX2 patches (ne73cht) + two true 32 MB PS2 cards (ne75mc), merged
+    # (lr/netemu_mc76, PC gate PASS 12-25 01:30: GATE_RESULT.txt); base e92af025 -> target ELF 248327b7.
+    # An 88b6a509 (0.97 / 0.98) slim sees Update: PRISM_KEYS needed again, or the keys kept on the console (ne_keep.c).
+    # 0.99 test 2 (12-25): ne77vo_v2 = ne76mc + the picture size per game ("video=" line; lr/netemu_vid77, PC gate PASS
+    # 12-25: GATE_RESULT.txt); base e92af025 -> target ELF 2a284370. Without the line it is ne76mc in every picture and
+    # HDMI message. The way back is ne76mc_v2 (lr/netemu_mc76/rel_ne76mc, sha256 90fccc8f..., target 248327b7).
+    # 0.99 test 6 (12-27, Bananafuzzbuddy: "A get the fix"): ne80vo_v2 = ne77vo + the PS menu at its right size at 1080i and 1080p and
+    # the right mode number in the log line (lr/netemu_vid80, PC gate PASS 12-26 18:18: GATE_RESULT.txt); base e92af025 ->
+    # target ELF 997267a1. Without a size choice, and with one below 1080, every picture is ne77vo's. The way back is
+    # ne77vo_v2 (lr/netemu_vid77/rel_ne77vo, sha256 6bc2e040..., target 2a284370). A 2a284370 (test 5) slim sees Update.
+    # 0.99 test 7 (12-27, Bananafuzzbuddy: the delay fix into 0.99, on by default, an off switch per game): ne81fix_v2 = ne80vo +
+    # less input delay when the start file says "fix=3" (lr/netemu_lat81; ran on the slim 12-27 09:00, about 10.6 ms less
+    # in Area 51; the PC suites with the line in every start file: 283 tests, 0 failed, 12-27 12:05, run_with_fix/); base
+    # e92af025 -> target ELF c31c1ab2. Without the line a start is ne80vo's but for two things that are always on: a
+    # microphone without a speaker is taken as the game's headset (lr/netemu_miconly), and the 32 MB card open above.
+    # The way back is ne80vo_v2
+    # (lr/netemu_vid80/rel_ne80vo, sha256 7fabb784..., target 997267a1). A 2a284370 (test 5) or 997267a1 slim sees Update.
+    # 0.99 test 8 (12-28): ne82fix_v2 = ne81fix + ONE word that is always on (lr/netemu_lat82; 9 bytes of the emulator
+    # differ: gate/diff_to_ne81fix.txt): the empty report slot of a DS3 on its cable answers "nothing there" (0x64400
+    # 3BE00031 -> 3BE00000), as the Bluetooth slot does. With "fix=3" ne81fix looked 1,000 times a second, found the slot
+    # empty at most looks and took what was left on the stack as a report; the PS menu then read a battery value it does
+    # not know and called the emulator's own stop (picture, sound and HDMI link gone; the slim, 12-27/28). base e92af025
+    # -> target ELF 10fa8e36. The fix= line is as before. ne81fix_v2 (sha256 084afe23..., target c31c1ab2) is no way back
+    # for a package with the row; ne80vo_v2 is. A 2a284370, 997267a1 or c31c1ab2 (test 7) slim sees Update.
+    NP="$HERE/../netemu_lat82/rel_ne82fix/ne82fix_v2.nepatch"
+    NP_SHA=dd792bb5028c0c45e57caae6e3117e8d97f49d503346e09e733e1a5b65269759
+    [ "$(sha256sum "$NP" | cut -c1-64)" = "$NP_SHA" ] || { echo "ne82fix.nepatch is not the built one ($NP_SHA)"; exit 1; }
+    cp "$NP" "$B/pkg/USRDIR/setup/ne82fix.nepatch"
+    if [ "$PRISM_NE_LAGFIX" = 1 ]; then
+        case " $NE_LAGFIX_TARGETS " in
+            *" $(od -An -tx1 -j28 -N20 "$NP" | tr -d ' \n') "*) echo "PRISM_NE_LAGFIX: the packed netemu patch reads the fix= line" ;;
+            *) echo "PRISM_NE_LAGFIX=1, but the packed netemu patch is not one the delay row may go out with (NE_LAGFIX_TARGETS): refused"; exit 1 ;;
+        esac
+    fi
+    if [ "$PRISM_NE_VIDEO" = 1 ]; then
+        case " $NE_VIDEO_TARGETS " in
+            *" $(od -An -tx1 -j28 -N20 "$NP" | tr -d ' \n') "*) echo "PRISM_NE_VIDEO: the packed netemu patch reads the picture size line" ;;
+            *) echo "PRISM_NE_VIDEO=1, but the packed netemu patch does not read the picture size line: refused"; exit 1 ;;
+        esac
+    fi
+    if [ "$PRISM_NE_CARD32" = 1 ]; then
+        # a .nepatch names its target ELF's sha1 at byte 28, 20 bytes (ne72hs: 88b6a509..., ne76mc: 248327b7..., ne77vo: 2a284370..., ne80vo: 997267a1..., ne81fix: c31c1ab2..., ne82fix: 10fa8e36...)
+        NP_T="$(od -An -tx1 -j28 -N20 "$NP" | tr -d ' \n')"
+        case " $NE_CARD32_TARGETS " in
+            *" $NP_T "*) echo "PRISM_NE_CARD32: the packed netemu patch's target $NP_T reads a 32 MB card" ;;
+            *) echo "PRISM_NE_CARD32=1, but the packed netemu patch (target $NP_T) does not read a 32 MB card: refused"; exit 1 ;;
+        esac
+    fi
     # 0.95.1 (12-15): the patch file is PINNED (0.95's). It came from the live lr/netemu/cheats folder before, and a bench change
     # there (Area 51, 12-14, never in any notes) got into RC1 and RC2. A new patch = a new pinned copy here, with its credit.
     # 0.95.2: + Area 51 (USA) Online, SLUS_205.95, by Adm Cristian (PS2 Online list; credited in NOTICE.md and THANKS.md)

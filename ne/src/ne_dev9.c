@@ -43,6 +43,7 @@
 #include "ne_entry.h"
 #include "lr.h"
 #include "ne_tcp.h"
+#include "ne_dnsr.h"
 
 #define SLOT_STOP	0xB241C0ULL
 #define LS_REQ		0x2C090ULL
@@ -82,7 +83,7 @@ typedef struct
 } xbuf;
 
 static xbuf *X;
-typedef char xbuf_ends_below_the_usb_state[(sizeof(xbuf) <= NE_USBH_BASE - NE_XBUF_BASE) ? 1 : -1];
+typedef char xbuf_ends_below_the_usb_state[(sizeof(xbuf) <= NE_DNSR_BASE - NE_XBUF_BASE) ? 1 : -1];	/* L2: below ne_dnsr's state */
 static volatile u32 txq_w, txq_r;
 static u8 mac[6];
 static volatile int lk, armed;
@@ -145,6 +146,7 @@ static void d9_tx(const uint8_t *frame, uint32_t len, void *arg)
 		return;
 	}
 	memcpy(X->txq[w % TXQ_N], frame, len);
+	ne_dnsr_tx(X->txq[w % TXQ_N], len);	/* L2: the queued copy, under d9_stop's lock */
 	X->txlen[w % TXQ_N] = (u16)len;
 	__asm__ volatile("lwsync" ::: "memory");
 	txq_w = w + 1;
@@ -302,9 +304,9 @@ int ne_dev9_install(const u8 m[6])
 
 	if (X)
 		return 0;
-	if (sizeof(xbuf) > NE_USBH_BASE - NE_XBUF_BASE)	/* 12-04: the USB port owns XBUF from NE_USBH_BASE */
+	if (sizeof(xbuf) > NE_DNSR_BASE - NE_XBUF_BASE)	/* 12-04: the USB port owns XBUF from NE_USBH_BASE */
 		return -1;
-	for (a = NE_XBUF_BASE; a < NE_USBH_BASE; a += 8)
+	for (a = NE_XBUF_BASE; a < NE_DNSR_BASE; a += 8)	/* L2: ne_dnsr's window (after it) is written by the cfg first */
 		if (*(volatile u64 *)a)
 		{
 			lr_log("dev9: %lx is not zero (%lx): someone else uses it; no adapter\n", (unsigned long)a,
@@ -362,6 +364,7 @@ void ne_dev9_wl_rx(const u8 *f, u32 n)
 		return;
 	}
 	msr = lock();
+	ne_dnsr_rx((u8 *)f, n);		/* L2: ne_wl.c's read buffer, already counted by ne64dns */
 	if (smap_rx(&X->sd, f, n))
 		ne_dev9.rx++;
 	else
@@ -422,6 +425,7 @@ void ne_dev9_poll(void)
 			continue;
 		}
 		msr = lock();
+		ne_dnsr_rx(X->rx, (u32)n);	/* L2: after the ns demux and the filter */
 		if (smap_rx(&X->sd, f, (u32)n))
 			ne_dev9.rx++;
 		else
@@ -503,4 +507,5 @@ void ne_dev9_log(void)
 		ne_dev9.reads, ne_dev9.writes, ne_dev9.first_addr, ne_dev9.irqs, ne_dev9.tx, ne_dev9.tx_err, ne_dev9.tx_drop,
 		ne_dev9.rx, ne_dev9.rx_drop, ne_dev9.rx_other, ne_dev9.ticks);
 	lr_log_tail("dev9: dma %u big %u\n", ne_dev9.dma, ne_dev9.dma_big);
+	ne_dnsr_log();
 }

@@ -5,7 +5,7 @@
 
 #include "ne.h"
 
-#define LR_VERSION	"2026-12-19-ne72hs"
+#define LR_VERSION	"2026-12-28-ne82fix"
 
 /* error codes (0 = ok), the same numbers as S36 */
 #define LR_E_STALL	(-2)

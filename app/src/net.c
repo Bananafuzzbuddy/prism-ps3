@@ -24,11 +24,14 @@
 #define E_REPLY		-4
 #define E_BIG		-5
 #define E_CHUNK		-6
+/* E_SLOW: https_limit's time is over; never tried a second time (https_req). Two host tests read this line as it stands */
+#define E_SLOW		-7
 
 const char *https_err(int r)
 {
 	return r == E_DNS ? "the name did not resolve (DNS)" : r == E_CONNECT ? "no connection" : r == E_TLS ? "the secure connection failed"
-		: r == E_REPLY ? "no sensible reply" : r == E_BIG ? "the file is too big" : r == E_CHUNK ? "a broken reply" : "error";
+		: r == E_REPLY ? "no sensible reply" : r == E_BIG ? "the file is too big" : r == E_CHUNK ? "a broken reply"
+		: r == E_SLOW ? "the site did not answer in time" : "error";
 }
 
 int net_online(char *why, int n)
@@ -44,6 +47,30 @@ int net_online(char *why, int n)
 	}
 	why[0] = 0;
 	return 1;
+}
+
+/* 0.99: a limit over a whole exchange (the config fetch from a site the player typed: 15 s per read alone lets a slow
+ * site hold the screen for as long as it likes). Past it every read and write fails, and a failure then is E_SLOW.
+ * NOT covered: the name lookup and the connect (resolve, tcp_connect), which come on top of it; how long a connect to
+ * a silent address takes on a console is not measured yet. 0 = none (covers, releases) */
+static u64 limit_tb;
+
+static u64 tb_now(void)
+{
+	u64 t;
+
+	__asm__ volatile("mftb %0" : "=r"(t));
+	return t;
+}
+
+void https_limit(int seconds)
+{
+	limit_tb = seconds > 0 ? tb_now() + (u64)seconds * 79800000ULL : 0;
+}
+
+static int late(void)
+{
+	return limit_tb && tb_now() > limit_tb;
 }
 
 static int resolve(const char *host, struct in_addr *out)
@@ -118,7 +145,7 @@ u64 net_time(const char *host)
 		return 0;
 	snprintf(req, sizeof req, "HEAD / HTTP/1.0\r\nHost: %s\r\nUser-Agent: Prism\r\nConnection: close\r\n\r\n", host);
 	send(s, req, strlen(req), 0);
-	while (got < (int)sizeof b - 1 && (n = recv(s, b + got, sizeof b - 1 - got, 0)) > 0)
+	while (!late() && got < (int)sizeof b - 1 && (n = recv(s, b + got, sizeof b - 1 - got, 0)) > 0)
 		got += n;
 	close(s);
 	b[got > 0 ? got : 0] = 0;
@@ -134,6 +161,10 @@ static br_sslio_context ioc;
 static int fd = -1;
 static char cur_host[64];
 static u64 cert_time;
+/* 0.99: no certificate is judged at a date before this one (2026-12-26 00:00 UTC, when this code was written). The date
+ * can come from a plain-http answer of the very site asked (net_time), which anyone on the way can forge: with the
+ * floor a forged date cannot bring back a certificate that ran out before it */
+#define CERT_FLOOR	1798243200ULL
 static char rest[4096];		/* bytes read past the headers */
 static int n_rest;
 
@@ -144,14 +175,14 @@ void https_time(u64 unix_s)
 
 static int sock_read(void *ctx, unsigned char *buf, size_t len)
 {
-	int r = recv(*(int *)ctx, buf, len, 0);
+	int r = late() ? -1 : recv(*(int *)ctx, buf, len, 0);
 
 	return r > 0 ? r : -1;
 }
 
 static int sock_write(void *ctx, const unsigned char *buf, size_t len)
 {
-	int r = send(*(int *)ctx, buf, len, 0);
+	int r = late() ? -1 : send(*(int *)ctx, buf, len, 0);
 
 	return r > 0 ? r : -1;
 }
@@ -180,7 +211,11 @@ static int open_tls(const char *host)
 	}
 	br_ssl_client_init_full(&sc, &xc, TAs, TAs_NUM);
 	if (cert_time)
-		br_x509_minimal_set_time(&xc, (uint32_t)(cert_time / 86400 + 719528), (uint32_t)(cert_time % 86400));
+	{
+		const u64 t = cert_time < CERT_FLOOR ? CERT_FLOOR : cert_time;
+
+		br_x509_minimal_set_time(&xc, (uint32_t)(t / 86400 + 719528), (uint32_t)(t % 86400));
+	}
 	br_ssl_engine_set_buffer(&sc.eng, iobuf, sizeof iobuf, 1);
 	sysGetRandomNumber(seed, sizeof seed);
 	br_ssl_engine_inject_entropy(&sc.eng, seed, sizeof seed);
@@ -199,6 +234,8 @@ static int body_read(u8 *dst, int n)
 {
 	int got = 0;
 
+	if (n < 0)
+		return -1;
 	if (n_rest)
 	{
 		int k = n < n_rest ? n : n_rest;
@@ -238,7 +275,9 @@ static int line_read(char *out, int n)
 	return k;
 }
 
-/* a body we do not keep (a 404 page): read and thrown away, so the connection stays usable */
+/* a body we do not keep (a 404 page): read and thrown away, so the connection stays usable. Only up to SKIP_MAX and
+ * only with a stated length (one_req): past that the connection is closed instead of read */
+#define SKIP_MAX	(256 * 1024)
 static int skip(u32 n)
 {
 	u8 junk[512];
@@ -273,7 +312,7 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 	snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Prism\r\nAccept: */*\r\nConnection: keep-alive\r\n\r\n",
 		head ? "HEAD" : "GET", path, host);
 	if (br_sslio_write_all(&ioc, req, strlen(req)) < 0 || br_sslio_flush(&ioc) < 0)
-		return E_TLS;
+		return late() ? E_SLOW : E_TLS;
 	*sent = 1;
 	/* the headers, whole, then whatever came after them */
 	n_rest = 0;
@@ -286,7 +325,7 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 			return E_REPLY;
 		r = br_sslio_read(&ioc, hdr + hl, sizeof hdr - 1 - hl);
 		if (r <= 0)
-			return hl ? E_REPLY : E_TLS;	/* nothing at all: a kept-open connection the server closed */
+			return late() ? E_SLOW : hl ? E_REPLY : E_TLS;	/* nothing at all: a kept-open connection the server closed */
 		hl += r;
 		hdr[hl] = 0;
 		if ((e = strstr(hdr, "\r\n\r\n")))
@@ -298,8 +337,8 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 		return E_REPLY;
 	memcpy(rest, e, n_rest);
 	e[-2] = 0;
-	if (sscanf(hdr, "HTTP/1.%*d %d", &code) != 1)
-		return E_REPLY;
+	if (sscanf(hdr, "HTTP/1.%*d %d", &code) != 1 || code < 100 || code > 599)
+		return E_REPLY;		/* no status of HTTP: a site cannot hand back one of our own negative answers */
 	{
 		char *p;
 
@@ -311,9 +350,11 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 		chunked = strstr(hdr, "\r\ntransfer-encoding: chunked") != NULL;
 		closing = strstr(hdr, "\r\nconnection: close") != NULL;
 	}
-	keep = !closing;
+	keep = !closing && code >= 200;		/* under 200 the real reply is still to come: it must not answer the next request */
 	if (head || code == 204 || code == 304 || (code >= 100 && code < 200))
 		;
+	else if (code != 200 && (chunked || clen < 0 || clen > SKIP_MAX))
+		keep = 0;	/* 0.99: not ours to keep and of no stated or of a large size: not read at all */
 	else if (chunked)
 	{
 		for (;;)
@@ -330,17 +371,13 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 					;
 				break;
 			}
-			if (code != 200 || *len + sz > cap)
-			{
-				if (code == 200)
-					return E_BIG;
-				if (skip(sz))
-					return E_CHUNK;
-			}
-			else if (body_read(buf + *len, (int)sz) != (int)sz)
+			/* 0.99: sz is 64 bits wide and the site's own figure: compared before any sum (ffffffffffffffff after one
+			 * byte passed "*len + sz > cap" and reached the copy as -1) */
+			if (sz > cap || *len > cap - sz)
+				return E_BIG;
+			if (body_read(buf + *len, (int)sz) != (int)sz)
 				return E_CHUNK;
-			else
-				*len += sz;
+			*len += sz;
 			if (line_read(ln, sizeof ln) < 0)
 				return E_CHUNK;
 		}
@@ -367,6 +404,11 @@ static int one_req(const char *host, const char *path, int head, u8 *buf, u32 ca
 		keep = 0;
 		while (code == 200 && *len < cap && (r = body_read(buf + *len, 1)) == 1)
 			(*len)++;
+		/* the loop ends on any failed read: one that failed because the limit ran out is not the body's end, and what
+		 * came so far is not the file. (A connection that breaks off for another reason still reads as the end here:
+		 * as old as this code, many servers end without the closing message) */
+		if (code == 200 && late())
+			return E_SLOW;
 	}
 	if (!keep)
 		https_end();
@@ -383,6 +425,9 @@ int https_req(const char *host, const char *path, int head, u8 *buf, u32 cap, u3
 		https_end();
 		r = one_req(host, path, head, buf, cap, len, &sent);
 	}
+	/* a reply or a body that broke off after the limit was not broken by the site: it was too slow */
+	if ((r == E_TLS || r == E_REPLY || r == E_CHUNK) && late())
+		r = E_SLOW;
 	if (r < 0)
 		https_end();
 	return r;
